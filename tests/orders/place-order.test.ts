@@ -3,6 +3,7 @@ import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { createServer } from '../../src/presentation/server';
 import { countOrders, resetDatabase } from '../helpers/database';
+import { postOrder } from '../helpers/orders';
 
 // Ids from db/database.sql. User 1 starts with $627,500 available, 40 PAMP and −10 BMA.
 const USER_ID = 1;
@@ -24,11 +25,11 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource);
+  server = createServer(dataSource, { idempotencyTableExists: true });
 });
 
 function placeOrder(body: object) {
-  return request(server).post('/api/v1/orders').send(body);
+  return postOrder(server, body);
 }
 
 const marketBuy = { userId: USER_ID, instrumentId: PAMP, side: 'BUY', type: 'MARKET' };

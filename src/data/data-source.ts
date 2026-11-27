@@ -1,6 +1,7 @@
 import { defaults, types } from 'pg';
 import { DataSource } from 'typeorm';
 import { envs } from '../config/envs';
+import { IdempotencyKeyEntity } from './entities/idempotency-key.entity';
 import { InstrumentEntity } from './entities/instrument.entity';
 import { MarketDataEntity } from './entities/market-data.entity';
 import { OrderEntity } from './entities/order.entity';
@@ -14,7 +15,7 @@ types.setTypeParser(types.builtins.TIMESTAMP, (value) => new Date(`${value.repla
 export const dataSource = new DataSource({
   type: 'postgres',
   url: envs.DATABASE_URL,
-  entities: [UserEntity, InstrumentEntity, MarketDataEntity, OrderEntity],
+  entities: [UserEntity, InstrumentEntity, MarketDataEntity, OrderEntity, IdempotencyKeyEntity],
   // The schema is provided as-is: TypeORM never alters it.
   synchronize: false,
   // Without a timeout, pg waits forever for an unreachable host.

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { createServer } from '../../src/presentation/server';
 import { resetDatabase } from '../helpers/database';
+import { postOrder } from '../helpers/orders';
 
 const USER_ID = 1;
 const GGAL = 34; // latest close 885.80; user 1 holds none
@@ -19,7 +20,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource);
+  server = createServer(dataSource, { idempotencyTableExists: true });
 });
 
 describe('POST /api/v1/orders · concurrent orders from one user (O-s5)', () => {
@@ -28,7 +29,8 @@ describe('POST /api/v1/orders · concurrent orders from one user (O-s5)', () => 
     const order = { userId: USER_ID, instrumentId: GGAL, side: 'BUY', type: 'MARKET', amount: '200000.00' };
 
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => request(server).post('/api/v1/orders').send(order)),
+      // A different key each: five distinct orders, not one retried.
+      Array.from({ length: 5 }, () => postOrder(server, order)),
     );
 
     const statuses = responses.map((response) => response.body.status).sort();

@@ -1,5 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
-import { InvalidOrderError, NotFoundError, OrderNotCancellableError } from '../../domain/errors';
+import {
+  IdempotencyKeyReusedError,
+  IdempotencyUnavailableError,
+  InvalidOrderError,
+  NotFoundError,
+  OrderNotCancellableError,
+  OrderStoreBusyError,
+} from '../../domain/errors';
+
+// Seconds: the lock waits at most 2 s, so a retry a second later usually finds it free.
+const BUSY_RETRY_AFTER = '1';
 import { getErrorCode } from '../../shared/get-error-code';
 
 // Express recognizes an error handler by its four parameters, so `_next` stays.
@@ -14,6 +24,19 @@ export function errorHandler(error: unknown, _request: Request, response: Respon
   }
   if (error instanceof OrderNotCancellableError) {
     response.status(409).json({ error: error.message });
+    return;
+  }
+  if (error instanceof IdempotencyKeyReusedError) {
+    response.status(422).json({ error: error.message });
+    return;
+  }
+  if (error instanceof IdempotencyUnavailableError) {
+    response.status(501).json({ error: error.message });
+    return;
+  }
+  if (error instanceof OrderStoreBusyError) {
+    response.setHeader('Retry-After', BUSY_RETRY_AFTER);
+    response.status(503).json({ error: error.message });
     return;
   }
 

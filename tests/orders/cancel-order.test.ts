@@ -5,6 +5,7 @@ import type { StoredOrder } from '../../src/domain/order';
 import { TypeOrmOrderStore } from '../../src/infrastructure/typeorm-order-store';
 import { createServer } from '../../src/presentation/server';
 import { resetDatabase } from '../helpers/database';
+import { postOrder } from '../helpers/orders';
 import { LOMA, PAMP } from '../fixtures/seed';
 
 // Order ids from db/database.sql, all from user 1.
@@ -28,7 +29,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource);
+  server = createServer(dataSource, { idempotencyTableExists: true });
 });
 
 afterEach(() => {
@@ -83,9 +84,14 @@ describe('POST /api/v1/orders/:id/cancel · cancels the owner\'s NEW order (O6)'
       return response.body.positions.find((position: { instrumentId: number }) => position.instrumentId === PAMP)
         .availableQuantity;
     };
-    const limitSell = await request(server)
-      .post('/api/v1/orders')
-      .send({ userId: USER_ID, instrumentId: PAMP, side: 'SELL', type: 'LIMIT', size: 10, price: '990.00' });
+    const limitSell = await postOrder(server, {
+      userId: USER_ID,
+      instrumentId: PAMP,
+      side: 'SELL',
+      type: 'LIMIT',
+      size: 10,
+      price: '990.00',
+    });
     expect(limitSell.body.status).toBe('NEW');
     expect(await pampQuantity()).toBe(30);
 
@@ -183,7 +189,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
 
   it('shares the rate limit with placing orders: the 21st write in a minute → 429', async () => {
     for (let requestNumber = 1; requestNumber <= 10; requestNumber += 1) {
-      expect((await request(server).post('/api/v1/orders').send({})).status).toBe(400);
+      expect((await postOrder(server, {})).status).toBe(400);
       expect((await cancelOrder(9999)).status).toBe(404);
     }
 

@@ -1,4 +1,3 @@
-import request from 'supertest';
 import type { DataSource as TypeOrmDataSource, QueryRunner } from 'typeorm';
 import { dataSource } from '../../src/data/data-source';
 import {
@@ -10,15 +9,19 @@ import {
   AddOrdersUserIdStatusIndex1795737600000,
   ORDERS_USERID_STATUS_INDEX,
 } from '../../src/data/migrations/1795737600000-AddOrdersUserIdStatusIndex';
+import { CreateIdempotencyKeys1795737720000 } from '../../src/data/migrations/1795737720000-CreateIdempotencyKeys';
 import { NonLocalDatabaseError, assertLocalDatabase, runMigrations } from '../../src/data/run-migrations';
+import { idempotencyTableExists } from '../../src/infrastructure/idempotency-table';
 import { createServer } from '../../src/presentation/server';
 import { resetDatabase } from '../helpers/database';
+import { postOrder } from '../helpers/orders';
 
 const PAMP = 47;
 
 // up/down are called directly, so these tests never depend on TypeORM's migrations table.
 const indexMigration = new AddOrdersUserIdStatusIndex1795737600000();
 const uniqueMigration = new AddMarketDataInstrumentDateUnique1795737660000();
+const idempotencyMigration = new CreateIdempotencyKeys1795737720000();
 
 let queryRunner: QueryRunner;
 
@@ -88,16 +91,32 @@ describe('optional migrations', () => {
   it('the API keeps placing orders with the migrations applied', async () => {
     await applyBoth();
 
-    const response = await request(createServer(dataSource))
-      .post('/api/v1/orders')
-      .send({ userId: 1, instrumentId: PAMP, side: 'BUY', type: 'MARKET', size: 10 });
+    const response = await postOrder(createServer(dataSource, { idempotencyTableExists: true }), {
+      userId: 1,
+      instrumentId: PAMP,
+      side: 'BUY',
+      type: 'MARKET',
+      size: 10,
+    });
 
     expect(response.status).toBe(201);
     expect(response.body).toMatchObject({ status: 'FILLED', size: 10, price: '925.85' });
   });
 });
 
-describe('migration runner: local databases only', () => {
+describe('idempotency_keys migration', () => {
+  it('up and down are idempotent', async () => {
+    await idempotencyMigration.up(queryRunner);
+    await idempotencyMigration.up(queryRunner);
+    expect(await idempotencyTableExists(dataSource)).toBe(true);
+
+    await idempotencyMigration.down(queryRunner);
+    await idempotencyMigration.down(queryRunner);
+    expect(await idempotencyTableExists(dataSource)).toBe(false);
+  });
+});
+
+describe('migration runner: local databases only, unless --allow-remote', () => {
   it.each([
     ['a non-local host', 'postgresql://someone:secret@example.com:5432/shared'],
     ['a local host overridden by ?host=', 'postgresql://u:p@localhost/db?host=example.com'],
@@ -105,7 +124,7 @@ describe('migration runner: local databases only', () => {
   ])('refuses %s before creating any connection, without printing the host', async (_case, databaseUrl) => {
     const createDataSource = jest.fn<TypeOrmDataSource, [string]>();
 
-    const run = runMigrations('run', databaseUrl, createDataSource);
+    const run = runMigrations('run', databaseUrl, { createDataSource });
 
     await expect(run).rejects.toThrow(NonLocalDatabaseError);
     await expect(run).rejects.not.toThrow(/example\.com|203\.0\.113/);
@@ -115,5 +134,15 @@ describe('migration runner: local databases only', () => {
   it('accepts localhost and 127.0.0.1', () => {
     expect(() => assertLocalDatabase('postgresql://cocos:cocos@localhost:5434/cocos')).not.toThrow();
     expect(() => assertLocalDatabase('postgresql://test:test@127.0.0.1:5433/cocos_test')).not.toThrow();
+  });
+
+  it('with allowRemote, a non-local host reaches the data source', async () => {
+    const databaseUrl = 'postgresql://someone:secret@example.com:5432/shared';
+    const fakeDataSource = { initialize: jest.fn(), runMigrations: jest.fn(async () => []), destroy: jest.fn() };
+    const createDataSource = jest.fn(() => fakeDataSource as unknown as TypeOrmDataSource);
+
+    await expect(runMigrations('run', databaseUrl, { allowRemote: true, createDataSource })).resolves.toEqual([]);
+    expect(createDataSource).toHaveBeenCalledWith(databaseUrl);
+    expect(fakeDataSource.destroy).toHaveBeenCalled();
   });
 });

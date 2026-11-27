@@ -1,14 +1,31 @@
 import Decimal from 'decimal.js';
-import { In, IsNull, Not, type DataSource, type EntityManager } from 'typeorm';
+import { In, IsNull, LessThan, Not, type DataSource, type EntityManager } from 'typeorm';
+import { IdempotencyKeyEntity } from '../data/entities/idempotency-key.entity';
 import { InstrumentEntity } from '../data/entities/instrument.entity';
 import { OrderEntity } from '../data/entities/order.entity';
 import { UserEntity } from '../data/entities/user.entity';
+import { IDEMPOTENCY_KEYS_PRIMARY_KEY } from '../data/migrations/1795737720000-CreateIdempotencyKeys';
 import type { LedgerOrder } from '../domain/balance';
+import {
+  IdempotencyKeyRaceError,
+  IdempotencyUnavailableError,
+  OrderStoreBusyError,
+} from '../domain/errors';
 import type { NewOrder, Order, OrderSide, OrderStatus, StoredOrder } from '../domain/order';
 import type { InstrumentInfo, LatestPrice } from '../domain/portfolio';
-import type { InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
+import type { IdempotencyEntry, InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
 import type { PortfolioStore } from '../domain/ports/portfolio-store';
+import { getErrorCode } from '../shared/get-error-code';
 import { findLatestPrices } from './latest-prices';
+
+// An order normally waits milliseconds for the user lock: seconds mean something is stuck.
+const LOCK_TIMEOUT = '2s';
+const STATEMENT_TIMEOUT = '5s';
+
+const UNDEFINED_TABLE = '42P01';
+const UNIQUE_VIOLATION = '23505';
+const LOCK_NOT_AVAILABLE = '55P03';
+const QUERY_CANCELED = '57014';
 
 export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
   constructor(private readonly dataSource: DataSource) {}
@@ -43,22 +60,44 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
     return listLedgerOrders(this.dataSource.manager, userId);
   }
 
-  save(order: NewOrder): Promise<Order> {
-    return saveOrder(this.dataSource.manager, order);
+  async withUserLock<Result>(userId: number, work: (locked: LockedOrders) => Promise<Result>): Promise<Result> {
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        // SET LOCAL lasts until this transaction ends: other queries keep Postgres's defaults.
+        await manager.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+        await manager.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`);
+        // SELECT … FOR UPDATE: a second order from the same user waits here until this one commits.
+        await manager.getRepository(UserEntity).findOne({
+          where: { id: userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        return work({
+          listLedgerOrders: () => listLedgerOrders(manager, userId),
+          save: (order) => saveOrder(manager, order),
+          findIdempotencyEntry: (key) => this.findIdempotencyEntry(userId, key, manager),
+          findOrder: (orderId) => this.findUserOrder(orderId, userId, manager),
+          insertIdempotencyEntry: (key, entry) => insertIdempotencyEntry(manager, userId, key, entry),
+          replaceExpiredIdempotencyEntry: (key, entry, expiredBefore) =>
+            replaceExpiredIdempotencyEntry(manager, userId, key, entry, expiredBefore),
+        });
+      });
+    } catch (error) {
+      const code = getErrorCode(error);
+      throw code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED ? new OrderStoreBusyError() : error;
+    }
   }
 
-  withUserLock<Result>(userId: number, work: (locked: LockedOrders) => Promise<Result>): Promise<Result> {
-    return this.dataSource.transaction(async (manager) => {
-      // SELECT … FOR UPDATE: a second order from the same user waits here until this one commits.
-      await manager.getRepository(UserEntity).findOne({
-        where: { id: userId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      return work({
-        listLedgerOrders: () => listLedgerOrders(manager, userId),
-        save: (order) => saveOrder(manager, order),
-      });
-    });
+  async findIdempotencyEntry(
+    userId: number,
+    key: string,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<IdempotencyEntry | null> {
+    try {
+      const entry = await manager.getRepository(IdempotencyKeyEntity).findOneBy({ userId, key });
+      return entry === null ? null : fromIdempotencyKeyEntity(entry);
+    } catch (error) {
+      throw translateIdempotencyError(error);
+    }
   }
 
   async cancelIfNew(orderId: number, userId: number): Promise<StoredOrder | null> {
@@ -74,10 +113,73 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
     return row === undefined ? null : fromOrderRow(row);
   }
 
-  async findUserOrder(orderId: number, userId: number): Promise<StoredOrder | null> {
-    const order = await this.dataSource.getRepository(OrderEntity).findOneBy({ id: orderId, userId });
+  async findUserOrder(
+    orderId: number,
+    userId: number,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<StoredOrder | null> {
+    const order = await manager.getRepository(OrderEntity).findOneBy({ id: orderId, userId });
     return order === null ? null : fromOrderEntity(order);
   }
+}
+
+async function insertIdempotencyEntry(
+  manager: EntityManager,
+  userId: number,
+  key: string,
+  entry: IdempotencyEntry,
+): Promise<void> {
+  try {
+    await manager.getRepository(IdempotencyKeyEntity).insert({ userId, key, ...entry });
+  } catch (error) {
+    throw translateIdempotencyError(error);
+  }
+}
+
+async function replaceExpiredIdempotencyEntry(
+  manager: EntityManager,
+  userId: number,
+  key: string,
+  entry: IdempotencyEntry,
+  expiredBefore: Date,
+): Promise<void> {
+  try {
+    // The createdat condition makes a concurrent replacement find 0 rows instead of taking over the key twice.
+    const result = await manager
+      .createQueryBuilder()
+      .update(IdempotencyKeyEntity)
+      .set(entry)
+      .where({ userId, key, createdAt: LessThan(expiredBefore) })
+      .execute();
+    if (result.affected === 0) {
+      throw new IdempotencyKeyRaceError();
+    }
+  } catch (error) {
+    throw translateIdempotencyError(error);
+  }
+}
+
+// These queries only touch idempotency_keys, so 42P01 means it was dropped while the API was running.
+function translateIdempotencyError(error: unknown): unknown {
+  const code = getErrorCode(error);
+  if (code === UNDEFINED_TABLE) {
+    return new IdempotencyUnavailableError();
+  }
+  const constraint = typeof error === 'object' && error !== null && 'constraint' in error ? error.constraint : null;
+  if (code === UNIQUE_VIOLATION && constraint === IDEMPOTENCY_KEYS_PRIMARY_KEY) {
+    return new IdempotencyKeyRaceError();
+  }
+  return error;
+}
+
+function fromIdempotencyKeyEntity(entry: IdempotencyKeyEntity): IdempotencyEntry {
+  return {
+    requestHash: entry.requestHash,
+    orderId: entry.orderId,
+    orderStatus: entry.orderStatus,
+    reason: entry.reason,
+    createdAt: entry.createdAt,
+  };
 }
 
 // RETURNING skips the entity mapping: column names come as in the table, and NUMERIC as a string.

@@ -5,18 +5,27 @@ import type { PlaceOrder } from '../../domain/use-cases/place-order';
 import { toTwoDecimals } from '../decimal-format';
 import { toFieldErrors } from '../field-errors';
 import { cancelOrderBodySchema, cancelOrderParamsSchema } from './cancel-order.schema';
+import { IDEMPOTENCY_KEY_FIELD, readIdempotencyKey } from './idempotency-key';
 import { placeOrderSchema } from './place-order.schema';
 
 export function createOrdersController(placeOrder: PlaceOrder, cancelOrder: CancelOrder) {
   return {
     async place(request: Request, response: Response): Promise<void> {
+      const idempotencyKey = readIdempotencyKey(request);
       const parsed = placeOrderSchema.safeParse(request.body);
-      if (!parsed.success) {
-        response.status(400).json({ error: 'Invalid request', fields: toFieldErrors(parsed.error) });
+      if (!idempotencyKey.success || !parsed.success) {
+        const fields = [
+          ...(idempotencyKey.success ? [] : [{ field: IDEMPOTENCY_KEY_FIELD, message: idempotencyKey.message }]),
+          ...(parsed.success ? [] : toFieldErrors(parsed.error)),
+        ];
+        response.status(400).json({ error: 'Invalid request', fields });
         return;
       }
-      // Valid requests are always stored, REJECTED included: 201 either way.
-      const placed = await placeOrder.execute(parsed.data);
+      // Valid requests are always stored, REJECTED included: 201 either way, also for a replay.
+      const placed = await placeOrder.execute(parsed.data, idempotencyKey.key);
+      if (placed.replayed) {
+        response.setHeader('Idempotent-Replayed', 'true');
+      }
       response.status(201).json(toOrderResponse(placed.order, placed.reason));
     },
 

@@ -48,7 +48,9 @@ async function indexExists(): Promise<boolean> {
 }
 
 async function uniqueExists(): Promise<boolean> {
-  const rows = await dataSource.query('SELECT 1 FROM pg_constraint WHERE conname = $1', [MARKETDATA_INSTRUMENT_DATE_UNIQUE]);
+  const rows = await dataSource.query('SELECT 1 FROM pg_constraint WHERE conname = $1', [
+    MARKETDATA_INSTRUMENT_DATE_UNIQUE,
+  ]);
   return rows.length === 1;
 }
 
@@ -141,7 +143,11 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
 
   it('with allowRemote, a non-local host reaches the data source', async () => {
     const databaseUrl = 'postgresql://someone:secret@example.com:5432/shared';
-    const fakeDataSource = { initialize: jest.fn(), runMigrations: jest.fn(async () => []), destroy: jest.fn() };
+    const fakeDataSource = {
+      initialize: jest.fn(),
+      runMigrations: jest.fn(() => Promise.resolve([])),
+      destroy: jest.fn(),
+    };
     const createDataSource = jest.fn(() => fakeDataSource as unknown as TypeOrmDataSource);
 
     await expect(runMigrations('run', databaseUrl, { allowRemote: true, createDataSource })).resolves.toEqual([]);

@@ -10,7 +10,7 @@ import { placeOrderSchema } from './place-order.schema';
 
 export function createOrdersController(placeOrder: PlaceOrder, cancelOrder: CancelOrder) {
   return {
-    async place(request: Request, response: Response): Promise<void> {
+    place: async (request: Request, response: Response): Promise<void> => {
       const idempotencyKey = readIdempotencyKey(request);
       const parsed = placeOrderSchema.safeParse(request.body);
       if (!idempotencyKey.success || !parsed.success) {
@@ -29,7 +29,7 @@ export function createOrdersController(placeOrder: PlaceOrder, cancelOrder: Canc
       response.status(201).json(toOrderResponse(placed.order, placed.reason));
     },
 
-    async cancel(request: Request, response: Response): Promise<void> {
+    cancel: async (request: Request, response: Response): Promise<void> => {
       const params = cancelOrderParamsSchema.safeParse(request.params);
       // Without a JSON body Express leaves it undefined: {} reports the missing userId by name.
       const body = cancelOrderBodySchema.safeParse(request.body ?? {});

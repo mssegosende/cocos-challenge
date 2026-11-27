@@ -85,10 +85,21 @@ async function placeLocked(
   priced: PricedOrder,
   now: Date,
 ): Promise<NewlyPlaced> {
-  const orderBase = { userId: request.userId, instrumentId: request.instrumentId, side: request.side, type: request.type };
+  const orderBase = {
+    userId: request.userId,
+    instrumentId: request.instrumentId,
+    side: request.side,
+    type: request.type,
+  };
 
   if (priced.outcome === 'rejected') {
-    const order = await locked.save({ ...orderBase, size: priced.size, price: priced.price, status: 'REJECTED', datetime: now });
+    const order = await locked.save({
+      ...orderBase,
+      size: priced.size,
+      price: priced.price,
+      status: 'REJECTED',
+      datetime: now,
+    });
     return { order, reason: priced.reason };
   }
 

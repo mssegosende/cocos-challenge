@@ -1,5 +1,4 @@
 import type { Express } from 'express';
-import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { createServer } from '../../src/presentation/server';
 import { resetDatabase } from '../helpers/database';
@@ -36,10 +35,9 @@ describe('POST /api/v1/orders · concurrent orders from one user (O-s5)', () => 
     const statuses = responses.map((response) => response.body.status).sort();
     expect(responses.every((response) => response.status === 201)).toBe(true);
     expect(statuses).toEqual(['FILLED', 'FILLED', 'FILLED', 'REJECTED', 'REJECTED']);
-    expect(responses.filter((response) => response.body.status === 'REJECTED').map((response) => response.body.reason)).toEqual([
-      'INSUFFICIENT_CASH',
-      'INSUFFICIENT_CASH',
-    ]);
+    expect(
+      responses.filter((response) => response.body.status === 'REJECTED').map((response) => response.body.reason),
+    ).toEqual(['INSUFFICIENT_CASH', 'INSUFFICIENT_CASH']);
 
     const [stored] = await dataSource.query(
       `SELECT count(*)::int AS filled, sum(size * price)::text AS spent

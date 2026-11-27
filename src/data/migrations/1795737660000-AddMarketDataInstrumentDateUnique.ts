@@ -6,7 +6,9 @@ export class DuplicateMarketDataError extends Error {
   readonly code = 'DUPLICATE_MARKET_DATA';
 
   constructor(readonly duplicatedPairs: number) {
-    super(`marketdata has ${duplicatedPairs} duplicated (instrumentid, date) pair(s): remove them before adding the UNIQUE`);
+    super(
+      `marketdata has ${duplicatedPairs} duplicated (instrumentid, date) pair(s): remove them before adding the UNIQUE`,
+    );
     this.name = 'DuplicateMarketDataError';
   }
 }
@@ -17,9 +19,9 @@ export class AddMarketDataInstrumentDateUnique1795737660000 implements Migration
 
   async up(queryRunner: QueryRunner): Promise<void> {
     // With a duplicate, ALTER TABLE would fail with a generic error: check first and say why.
-    const duplicates: unknown[] = await queryRunner.query(
+    const duplicates = (await queryRunner.query(
       'SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1',
-    );
+    )) as unknown[];
     if (duplicates.length > 0) {
       throw new DuplicateMarketDataError(duplicates.length);
     }

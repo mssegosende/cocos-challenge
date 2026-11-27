@@ -41,7 +41,10 @@ describe('priceOrder', () => {
       price: null,
       reason: 'NO_MARKET_PRICE',
     });
-    expect(priceOrder({ ...base, type: 'MARKET', size: 5 }, null)).toMatchObject({ size: 5, reason: 'NO_MARKET_PRICE' });
+    expect(priceOrder({ ...base, type: 'MARKET', size: 5 }, null)).toMatchObject({
+      size: 5,
+      reason: 'NO_MARKET_PRICE',
+    });
   });
 
   it('an amount worth more shares than an INT can hold is an invalid request', () => {

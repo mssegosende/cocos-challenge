@@ -1,7 +1,14 @@
 import type Decimal from 'decimal.js';
 import type { CashBalance, ShareBalance } from './balance';
 import { InvalidOrderError } from './errors';
-import { MAX_ORDER_SIZE, type OrderRequest, type OrderStatus, type OrderType, type RejectionReason, type TradeSide } from './order';
+import {
+  MAX_ORDER_SIZE,
+  type OrderRequest,
+  type OrderStatus,
+  type OrderType,
+  type RejectionReason,
+  type TradeSide,
+} from './order';
 
 export type PricedOrder =
   | { outcome: 'priced'; size: number; price: Decimal }

@@ -1,0 +1,4 @@
+# LF everywhere: Husky's hooks run under sh, which breaks on CRLF, and Prettier writes LF.
+* text=auto eol=lf
+# The seed must stay byte-for-byte identical to the official one on every system: no line-ending conversion.
+db/database.sql -text

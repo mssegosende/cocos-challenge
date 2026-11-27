@@ -1,5 +1,6 @@
 node_modules
 dist
+coverage
 .env
 pgadmin/servers.json
 CLAUDE.md

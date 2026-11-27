@@ -105,7 +105,9 @@ describe('GET /api/v1/portfolio/:userId', () => {
   it('a NEW LIMIT SELL leaves the quantity but not the available quantity (availableQuantity)', async () => {
     await placeOrder({ side: 'SELL', type: 'LIMIT', size: 15, price: '990.00' });
 
-    const pamp = (await getPortfolio(1)).body.positions.find((position: { ticker: string }) => position.ticker === 'PAMP');
+    const pamp = (await getPortfolio(1)).body.positions.find(
+      (position: { ticker: string }) => position.ticker === 'PAMP',
+    );
 
     expect(pamp).toMatchObject({ quantity: 40, availableQuantity: 25 });
   });
@@ -136,7 +138,9 @@ describe('GET /api/v1/portfolio/:userId', () => {
       [PAMP],
     );
 
-    const pamp = (await getPortfolio(1)).body.positions.find((position: { ticker: string }) => position.ticker === 'PAMP');
+    const pamp = (await getPortfolio(1)).body.positions.find(
+      (position: { ticker: string }) => position.ticker === 'PAMP',
+    );
 
     expect(pamp).toMatchObject({ lastPrice: '930.00', marketValue: '37200.00' });
   });

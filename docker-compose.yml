@@ -6,11 +6,11 @@ services:
       POSTGRES_PASSWORD: cocos
       POSTGRES_DB: cocos
     ports:
-      - "127.0.0.1:5434:5432"
+      - '127.0.0.1:5434:5432'
     volumes:
       - ./db/database.sql:/docker-entrypoint-initdb.d/01-database.sql
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "cocos", "-d", "cocos"]
+      test: ['CMD', 'pg_isready', '-U', 'cocos', '-d', 'cocos']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -19,10 +19,10 @@ services:
     build: .
     # Written here, never read from .env: the container always uses the local db service.
     environment:
-      PORT: "3000"
+      PORT: '3000'
       DATABASE_URL: postgresql://cocos:cocos@db:5432/cocos
     ports:
-      - "127.0.0.1:3000:3000"
+      - '127.0.0.1:3000:3000'
     depends_on:
       db:
         condition: service_healthy
@@ -30,9 +30,9 @@ services:
     healthcheck:
       test:
         [
-          "CMD",
-          "node",
-          "-e",
+          'CMD',
+          'node',
+          '-e',
           "fetch('http://127.0.0.1:3000/api/health').then((response) => process.exit(response.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 10s
@@ -47,7 +47,7 @@ services:
       POSTGRES_PASSWORD: test
       POSTGRES_DB: cocos_test
     ports:
-      - "127.0.0.1:5433:5432"
+      - '127.0.0.1:5433:5432'
     volumes:
       - ./db/database.sql:/docker-entrypoint-initdb.d/01-database.sql
 
@@ -57,7 +57,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: admin@local.dev
       PGADMIN_DEFAULT_PASSWORD: admin
     ports:
-      - "127.0.0.1:5050:80"
+      - '127.0.0.1:5050:80'
     volumes:
       - ./pgadmin/servers.json:/pgadmin4/servers.json
     depends_on:

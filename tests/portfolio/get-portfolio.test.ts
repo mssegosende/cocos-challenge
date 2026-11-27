@@ -3,6 +3,7 @@ import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { createServer } from '../../src/presentation/server';
 import { resetDatabase } from '../helpers/database';
+import { postOrder } from '../helpers/orders';
 import { PAMP } from '../fixtures/seed';
 
 let server: Express;
@@ -17,7 +18,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource);
+  server = createServer(dataSource, { idempotencyTableExists: true });
 });
 
 function getPortfolio(userId: string | number) {
@@ -25,9 +26,7 @@ function getPortfolio(userId: string | number) {
 }
 
 function placeOrder(body: object) {
-  return request(server)
-    .post('/api/v1/orders')
-    .send({ userId: 1, instrumentId: PAMP, ...body });
+  return postOrder(server, { userId: 1, instrumentId: PAMP, ...body });
 }
 
 describe('GET /api/v1/portfolio/:userId', () => {

@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { DataSource } from 'typeorm';
+import { IdempotencyUnavailableError } from '../../domain/errors';
 import { CancelOrder } from '../../domain/use-cases/cancel-order';
 import { PlaceOrder } from '../../domain/use-cases/place-order';
 import { TypeOrmOrderStore } from '../../infrastructure/typeorm-order-store';
 import { createOrdersController } from './orders.controller';
 
-export function createOrdersRouter(dataSource: DataSource): Router {
+export function createOrdersRouter(dataSource: DataSource, idempotencyTableExists: boolean): Router {
   const orderStore = new TypeOrmOrderStore(dataSource);
   const ordersController = createOrdersController(new PlaceOrder(orderStore), new CancelOrder(orderStore));
 
@@ -22,7 +23,14 @@ export function createOrdersRouter(dataSource: DataSource): Router {
   });
 
   const router = Router();
-  router.post('/', orderWriteRateLimit, ordersController.place);
+  if (idempotencyTableExists) {
+    router.post('/', orderWriteRateLimit, ordersController.place);
+  } else {
+    // Without the table no order could be stored safely: answer 501 before opening any transaction.
+    router.post('/', orderWriteRateLimit, () => {
+      throw new IdempotencyUnavailableError();
+    });
+  }
   router.post('/:id/cancel', orderWriteRateLimit, ordersController.cancel);
   return router;
 }

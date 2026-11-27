@@ -50,7 +50,9 @@ export interface StoredOrder {
 }
 
 export interface PlacedOrder {
-  order: Order;
-  // Returned to the client, never stored: the table has no column for it.
+  order: StoredOrder;
+  // Not in orders: only idempotency_keys keeps it, for replays.
   reason?: RejectionReason;
+  // True when the same Idempotency-Key and request came before: nothing new was stored.
+  replayed: boolean;
 }

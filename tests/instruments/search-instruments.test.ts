@@ -12,7 +12,7 @@ let server: Express;
 beforeAll(async () => {
   await dataSource.initialize();
   await resetDatabase(dataSource);
-  server = createServer(dataSource);
+  server = createServer(dataSource, { idempotencyTableExists: true });
 });
 
 afterAll(async () => {

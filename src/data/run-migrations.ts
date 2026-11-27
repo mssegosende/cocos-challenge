@@ -5,8 +5,17 @@ import {
   AddMarketDataInstrumentDateUnique1795737660000,
   DuplicateMarketDataError,
 } from './migrations/1795737660000-AddMarketDataInstrumentDateUnique';
+import { CreateIdempotencyKeys1795737720000 } from './migrations/1795737720000-CreateIdempotencyKeys';
 
 export type MigrationDirection = 'run' | 'revert';
+
+export const ALLOW_REMOTE_FLAG = '--allow-remote';
+
+export interface MigrationOptions {
+  // Skips the local-only check, on purpose: only for a database that is yours.
+  allowRemote?: boolean;
+  createDataSource?: (databaseUrl: string) => DataSource;
+}
 
 // URL.hostname keeps the brackets of an IPv6 address.
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -16,7 +25,10 @@ const HOST_OVERRIDE_PARAMS = ['host', 'hostaddr'];
 export class NonLocalDatabaseError extends Error {
   constructor() {
     // The host stays out of the message: it identifies the database provided by Cocos.
-    super('Refusing to run migrations: DATABASE_URL must point to localhost or 127.0.0.1, with no host or hostaddr parameter');
+    super(
+      `Refusing to run migrations: DATABASE_URL must point to localhost or 127.0.0.1, with no host or hostaddr parameter. ` +
+        `Add ${ALLOW_REMOTE_FLAG} only if that database is yours.`,
+    );
     this.name = 'NonLocalDatabaseError';
   }
 }
@@ -30,12 +42,16 @@ export function assertLocalDatabase(databaseUrl: string): void {
   }
 }
 
-// The API's data source doesn't know these migrations: it runs the same with or without them.
+// The API's data source doesn't run migrations: without idempotency_keys it answers 501 to new orders.
 export function createMigrationDataSource(databaseUrl: string): DataSource {
   return new DataSource({
     type: 'postgres',
     url: databaseUrl,
-    migrations: [AddOrdersUserIdStatusIndex1795737600000, AddMarketDataInstrumentDateUnique1795737660000],
+    migrations: [
+      AddOrdersUserIdStatusIndex1795737600000,
+      AddMarketDataInstrumentDateUnique1795737660000,
+      CreateIdempotencyKeys1795737720000,
+    ],
     connectTimeoutMS: 5000,
   });
 }
@@ -43,10 +59,12 @@ export function createMigrationDataSource(databaseUrl: string): DataSource {
 export async function runMigrations(
   direction: MigrationDirection,
   databaseUrl: string,
-  createDataSource: (databaseUrl: string) => DataSource = createMigrationDataSource,
+  { allowRemote = false, createDataSource = createMigrationDataSource }: MigrationOptions = {},
 ): Promise<string[]> {
   // Before creating anything, so a non-local database is never even contacted.
-  assertLocalDatabase(databaseUrl);
+  if (!allowRemote) {
+    assertLocalDatabase(databaseUrl);
+  }
 
   const dataSource = createDataSource(databaseUrl);
   await dataSource.initialize();
@@ -69,15 +87,19 @@ function isMigrationDirection(value: string | undefined): value is MigrationDire
 }
 
 if (require.main === module) {
-  const direction = process.argv[2];
-  if (!isMigrationDirection(direction)) {
-    console.error('Usage: run-migrations <run|revert>');
+  const [direction, ...flags] = process.argv.slice(2);
+  if (!isMigrationDirection(direction) || flags.some((flag) => flag !== ALLOW_REMOTE_FLAG)) {
+    console.error(`Usage: run-migrations <run|revert> [${ALLOW_REMOTE_FLAG}]`);
     process.exit(1);
+  }
+  const allowRemote = flags.includes(ALLOW_REMOTE_FLAG);
+  if (allowRemote) {
+    console.warn(`${ALLOW_REMOTE_FLAG}: the local-only check is off.`);
   }
 
   // Imported here so that importing this module (in tests) doesn't read .env.
   import('../config/envs')
-    .then(({ envs }) => runMigrations(direction, envs.DATABASE_URL))
+    .then(({ envs }) => runMigrations(direction, envs.DATABASE_URL, { allowRemote }))
     .then((names) => {
       if (names.length === 0) {
         console.log(direction === 'run' ? 'Nothing to apply: every migration is already applied.' : 'Nothing to revert.');

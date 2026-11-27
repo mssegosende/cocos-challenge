@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { PlacedOrder } from '../../domain/order';
 import type { PlaceOrder } from '../../domain/use-cases/place-order';
+import { toTwoDecimals } from '../decimal-format';
 import { toFieldErrors } from '../field-errors';
 import { placeOrderSchema } from './place-order.schema';
 
@@ -19,7 +20,6 @@ export function createOrdersController(placeOrder: PlaceOrder) {
   };
 }
 
-// Money as strings with 2 decimals: a JSON number becomes a float on arrival.
 function toOrderResponse({ order, reason }: PlacedOrder) {
   return {
     id: order.id,
@@ -27,7 +27,7 @@ function toOrderResponse({ order, reason }: PlacedOrder) {
     side: order.side,
     type: order.type,
     size: order.size,
-    price: order.price === null ? null : order.price.toFixed(2),
+    price: toTwoDecimals(order.price),
     status: order.status,
     datetime: order.datetime.toISOString(),
     ...(reason === undefined ? {} : { reason }),

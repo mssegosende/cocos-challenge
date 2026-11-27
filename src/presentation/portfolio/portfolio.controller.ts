@@ -1,7 +1,7 @@
-import type Decimal from 'decimal.js';
 import type { Request, Response } from 'express';
 import type { Portfolio } from '../../domain/portfolio';
 import type { GetPortfolio } from '../../domain/use-cases/get-portfolio';
+import { toTwoDecimals } from '../decimal-format';
 import { toFieldErrors } from '../field-errors';
 import { portfolioParamsSchema } from './portfolio.schema';
 
@@ -17,11 +17,6 @@ export function createPortfolioController(getPortfolio: GetPortfolio) {
       response.status(200).json(toPortfolioResponse(portfolio));
     },
   };
-}
-
-// Money and percentages as strings with 2 decimals: a JSON number becomes a float on arrival.
-function toTwoDecimals(value: Decimal | null): string | null {
-  return value === null ? null : value.toFixed(2);
 }
 
 function toPortfolioResponse(portfolio: Portfolio) {

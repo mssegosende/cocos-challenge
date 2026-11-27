@@ -31,7 +31,7 @@ export function priceOrder(request: OrderRequest, latestClose: Decimal | null): 
   return { outcome: 'priced', size, price };
 }
 
-// Checks the available balance: what NEW orders reserve can't be spent or sold twice.
+// Against the available balance, not the cash: what NEW orders reserve can't be spent or sold twice.
 export function findShortfall(
   side: TradeSide,
   size: number,

@@ -60,6 +60,29 @@ Expected: `{"status":"ok","db":"up"}`. If the database is unreachable, the endpo
 
 By default the API uses the local database. To use the database provided by Cocos instead, set its URL as `DATABASE_URL` in `.env`.
 
+## Search instruments
+
+With the API running:
+
+```bash
+curl "http://localhost:3000/api/v1/instruments?q=banco"        # macOS / Linux
+```
+
+```powershell
+curl.exe "http://localhost:3000/api/v1/instruments?q=banco"    # Windows
+```
+
+On the fresh seed (trimmed to two of the four results):
+
+```json
+[
+  { "id": 22, "ticker": "BBAR", "name": "Banco Frances", "lastPrice": "1038.10", "dailyReturnPct": "-0.87" },
+  { "id": 31, "ticker": "BMA", "name": "Banco Macro S.A.", "lastPrice": "1502.80", "dailyReturnPct": "-1.15" }
+]
+```
+
+The search is partial and case-insensitive, by ticker or name, and returns stocks only (never ARS), ordered by ticker. The text is matched literally: `%`, `_` and `\` aren't wildcards. An empty or missing `q` returns all 65 stocks, without pagination. Instruments without market data (PGR, IRCP) come with `lastPrice` and `dailyReturnPct` as `null`.
+
 ## Get a portfolio
 
 With the API running:

@@ -17,8 +17,9 @@ export interface MigrationOptions {
   createDataSource?: (databaseUrl: string) => DataSource;
 }
 
-// URL.hostname keeps the brackets of an IPv6 address.
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+// URL.hostname keeps the brackets of an IPv6 address. `db` is the compose service: a single-label name that only
+// Docker's network resolves, so it can't be the provided database's fully qualified host.
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'db']);
 // pg-connection-string lets ?host= win over the URL's host; libpq does the same with ?hostaddr=.
 const HOST_OVERRIDE_PARAMS = ['host', 'hostaddr'];
 
@@ -26,7 +27,8 @@ export class NonLocalDatabaseError extends Error {
   constructor() {
     // The host stays out of the message: it identifies the database provided by Cocos.
     super(
-      `Refusing to run migrations: DATABASE_URL must point to localhost or 127.0.0.1, with no host or hostaddr parameter. ` +
+      `Refusing to run migrations: DATABASE_URL must point to localhost, 127.0.0.1 or db (the compose service), ` +
+        `with no host or hostaddr parameter. ` +
         `Add ${ALLOW_REMOTE_FLAG} only if that database is yours.`,
     );
     this.name = 'NonLocalDatabaseError';

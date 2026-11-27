@@ -26,7 +26,33 @@ docker compose up -d
 - Test database: `localhost:5433` (user `test`, password `test`, database `cocos_test`), seeded with `db/database.sql`
 - pgAdmin: http://localhost:5050 (`admin@local.dev` / `admin`)
 
-## Run the API
+## Run with Docker (recommended)
+
+Requires Docker Desktop only: Node runs inside the image.
+
+macOS / Linux (zsh or bash):
+
+```bash
+docker compose up -d --build api
+docker compose ps api
+curl http://localhost:3000/api/health
+```
+
+Windows (PowerShell):
+
+```powershell
+docker compose up -d --build api
+docker compose ps api
+curl.exe http://localhost:3000/api/health
+```
+
+Once `docker compose ps api` shows `healthy`, the health check returns `{"status":"ok","db":"up"}`.
+
+The `api` service starts the `db` service first and waits until it's healthy. At startup it runs the migrations against `db`, the local database, and then listens on `localhost:3000`. The container applies all three migrations at startup, including the two optional ones. The container always uses `db`, whatever your `.env` says: its `DATABASE_URL` is written in `docker-compose.yml`. Stop `npm run dev` first if it's running, because both use port 3000.
+
+`docker compose stop api` lets the requests in flight finish before the container exits; `docker compose down` removes the containers.
+
+## Run with Node (development)
 
 Requires Node.js `^20.19.0 || ^22.13.0 || >=24.11.0` and the local infrastructure running.
 
@@ -196,7 +222,7 @@ Two are optional:
 
 Every test runs on the schema as provided plus `idempotency_keys`; the two optional migrations only run in tests/migrations. The runner refuses any `DATABASE_URL` whose host isn't `localhost` or `127.0.0.1`, or that overrides it with a `host` or `hostaddr` parameter, before connecting. To place orders against the database provided by Cocos, idempotency needs the `idempotency_keys` table there: run `npm run migration:run -- --allow-remote` against it only if it's yours. No migrations were run against the database provided by Cocos.
 
-They use the `DATABASE_URL` in `.env` (the local `db` service by default). Before adding the `UNIQUE`, this query must return 0 rows; the migration checks it too and stops if it doesn't:
+In Docker they apply on their own: the `api` container runs all three against `db` every time it starts, and does nothing when they're already applied. Outside Docker, they use the `DATABASE_URL` in `.env` (the local `db` service by default). Before adding the `UNIQUE`, this query must return 0 rows; the migration checks it too and stops if it doesn't:
 
 ```sql
 SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;

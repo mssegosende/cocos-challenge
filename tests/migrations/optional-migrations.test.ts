@@ -121,6 +121,8 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
     ['a non-local host', 'postgresql://someone:secret@example.com:5432/shared'],
     ['a local host overridden by ?host=', 'postgresql://u:p@localhost/db?host=example.com'],
     ['a local host overridden by ?hostaddr=', 'postgresql://u:p@localhost/db?hostaddr=203.0.113.10'],
+    ['a host that only starts with db', 'postgresql://u:p@db.example.com:5432/cocos'],
+    ['the compose host overridden by ?host=', 'postgresql://cocos:cocos@db:5432/cocos?host=example.com'],
   ])('refuses %s before creating any connection, without printing the host', async (_case, databaseUrl) => {
     const createDataSource = jest.fn<TypeOrmDataSource, [string]>();
 
@@ -131,9 +133,10 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
     expect(createDataSource).not.toHaveBeenCalled();
   });
 
-  it('accepts localhost and 127.0.0.1', () => {
+  it('accepts localhost, 127.0.0.1 and db (the compose service)', () => {
     expect(() => assertLocalDatabase('postgresql://cocos:cocos@localhost:5434/cocos')).not.toThrow();
     expect(() => assertLocalDatabase('postgresql://test:test@127.0.0.1:5433/cocos_test')).not.toThrow();
+    expect(() => assertLocalDatabase('postgresql://cocos:cocos@db:5432/cocos')).not.toThrow();
   });
 
   it('with allowRemote, a non-local host reaches the data source', async () => {

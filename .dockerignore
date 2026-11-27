@@ -1,0 +1,7 @@
+.env
+pgadmin/servers.json
+.claude/
+CLAUDE*.md
+node_modules
+.git
+dist

@@ -1,7 +1,14 @@
 export class NotFoundError extends Error {
-  constructor(readonly resource: 'User' | 'Instrument') {
+  constructor(readonly resource: 'User' | 'Instrument' | 'Order') {
     super(`${resource} not found`);
     this.name = 'NotFoundError';
+  }
+}
+
+export class OrderNotCancellableError extends Error {
+  constructor() {
+    super('Only NEW orders can be cancelled');
+    this.name = 'OrderNotCancellableError';
   }
 }
 

@@ -1,11 +1,13 @@
 import type { Request, Response } from 'express';
-import type { PlacedOrder } from '../../domain/order';
+import type { RejectionReason, StoredOrder } from '../../domain/order';
+import type { CancelOrder } from '../../domain/use-cases/cancel-order';
 import type { PlaceOrder } from '../../domain/use-cases/place-order';
 import { toTwoDecimals } from '../decimal-format';
 import { toFieldErrors } from '../field-errors';
+import { cancelOrderBodySchema, cancelOrderParamsSchema } from './cancel-order.schema';
 import { placeOrderSchema } from './place-order.schema';
 
-export function createOrdersController(placeOrder: PlaceOrder) {
+export function createOrdersController(placeOrder: PlaceOrder, cancelOrder: CancelOrder) {
   return {
     async place(request: Request, response: Response): Promise<void> {
       const parsed = placeOrderSchema.safeParse(request.body);
@@ -15,12 +17,28 @@ export function createOrdersController(placeOrder: PlaceOrder) {
       }
       // Valid requests are always stored, REJECTED included: 201 either way.
       const placed = await placeOrder.execute(parsed.data);
-      response.status(201).json(toOrderResponse(placed));
+      response.status(201).json(toOrderResponse(placed.order, placed.reason));
+    },
+
+    async cancel(request: Request, response: Response): Promise<void> {
+      const params = cancelOrderParamsSchema.safeParse(request.params);
+      // Without a JSON body Express leaves it undefined: {} reports the missing userId by name.
+      const body = cancelOrderBodySchema.safeParse(request.body ?? {});
+      if (!params.success || !body.success) {
+        const fields = [
+          ...(params.success ? [] : toFieldErrors(params.error)),
+          ...(body.success ? [] : toFieldErrors(body.error)),
+        ];
+        response.status(400).json({ error: 'Invalid request', fields });
+        return;
+      }
+      const cancelled = await cancelOrder.execute({ orderId: params.data.id, userId: body.data.userId });
+      response.status(200).json(toOrderResponse(cancelled));
     },
   };
 }
 
-function toOrderResponse({ order, reason }: PlacedOrder) {
+function toOrderResponse(order: StoredOrder, reason?: RejectionReason) {
   return {
     id: order.id,
     instrumentId: order.instrumentId,
@@ -29,7 +47,7 @@ function toOrderResponse({ order, reason }: PlacedOrder) {
     size: order.size,
     price: toTwoDecimals(order.price),
     status: order.status,
-    datetime: order.datetime.toISOString(),
+    datetime: order.datetime === null ? null : order.datetime.toISOString(),
     ...(reason === undefined ? {} : { reason }),
   };
 }

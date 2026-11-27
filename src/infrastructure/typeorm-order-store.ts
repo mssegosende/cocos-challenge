@@ -1,10 +1,10 @@
-import type Decimal from 'decimal.js';
+import Decimal from 'decimal.js';
 import { In, IsNull, Not, type DataSource, type EntityManager } from 'typeorm';
 import { InstrumentEntity } from '../data/entities/instrument.entity';
 import { OrderEntity } from '../data/entities/order.entity';
 import { UserEntity } from '../data/entities/user.entity';
 import type { LedgerOrder } from '../domain/balance';
-import type { NewOrder, Order, OrderSide, OrderStatus } from '../domain/order';
+import type { NewOrder, Order, OrderSide, OrderStatus, StoredOrder } from '../domain/order';
 import type { InstrumentInfo, LatestPrice } from '../domain/portfolio';
 import type { InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
 import type { PortfolioStore } from '../domain/ports/portfolio-store';
@@ -60,6 +60,62 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
       });
     });
   }
+
+  async cancelIfNew(orderId: number, userId: number): Promise<StoredOrder | null> {
+    // Postgres locks the row for the UPDATE, so a concurrent call re-checks status = 'NEW' and finds 0 rows.
+    const result = await this.dataSource
+      .createQueryBuilder()
+      .update(OrderEntity)
+      .set({ status: 'CANCELLED' })
+      .where({ id: orderId, userId, status: 'NEW' })
+      .returning('*')
+      .execute();
+    const [row] = result.raw as OrderRow[];
+    return row === undefined ? null : fromOrderRow(row);
+  }
+
+  async findUserOrder(orderId: number, userId: number): Promise<StoredOrder | null> {
+    const order = await this.dataSource.getRepository(OrderEntity).findOneBy({ id: orderId, userId });
+    return order === null ? null : fromOrderEntity(order);
+  }
+}
+
+// RETURNING skips the entity mapping: column names come as in the table, and NUMERIC as a string.
+interface OrderRow {
+  id: number;
+  instrumentid: number | null;
+  side: string | null;
+  type: string | null;
+  size: number | null;
+  price: string | null;
+  status: string | null;
+  datetime: Date | null;
+}
+
+function fromOrderRow(row: OrderRow): StoredOrder {
+  return {
+    id: row.id,
+    instrumentId: row.instrumentid,
+    side: row.side,
+    type: row.type,
+    size: row.size,
+    price: row.price === null ? null : new Decimal(row.price),
+    status: row.status,
+    datetime: row.datetime,
+  };
+}
+
+function fromOrderEntity(order: OrderEntity): StoredOrder {
+  return {
+    id: order.id,
+    instrumentId: order.instrumentId,
+    side: order.side,
+    type: order.type,
+    size: order.size,
+    price: order.price,
+    status: order.status,
+    datetime: order.datetime,
+  };
 }
 
 async function listLedgerOrders(manager: EntityManager, userId: number): Promise<LedgerOrder[]> {

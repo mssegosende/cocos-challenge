@@ -1,21 +1,29 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { DataSource } from 'typeorm';
+import { logger as sharedLogger, type Logger } from '../shared/logger';
 import { createHealthRouter } from './health/health.routes';
 import { createInstrumentsRouter } from './instruments/instruments.routes';
-import { errorHandler } from './middlewares/error-handler';
+import { createErrorHandler } from './middlewares/error-handler';
 import { notFoundHandler } from './middlewares/not-found';
+import { createRequestLogging } from './middlewares/request-logging';
 import { createOrdersRouter } from './orders/orders.routes';
 import { createPortfolioRouter } from './portfolio/portfolio.routes';
 
 export interface ServerOptions {
   // Checked once at startup: placing orders needs idempotency_keys.
   idempotencyTableExists: boolean;
+  logger?: Logger;
 }
 
-export function createServer(dataSource: DataSource, { idempotencyTableExists }: ServerOptions): Express {
+export function createServer(
+  dataSource: DataSource,
+  { idempotencyTableExists, logger = sharedLogger }: ServerOptions,
+): Express {
   const server = express();
 
+  // First, so the 400 and 413 from express.json get their line and request id too.
+  server.use(createRequestLogging(logger));
   server.use(helmet());
   server.use(express.json({ limit: '10kb' }));
   server.use('/api/health', createHealthRouter(dataSource));
@@ -23,7 +31,7 @@ export function createServer(dataSource: DataSource, { idempotencyTableExists }:
   server.use('/api/v1/orders', createOrdersRouter(dataSource, idempotencyTableExists));
   server.use('/api/v1/portfolio', createPortfolioRouter(dataSource));
   server.use(notFoundHandler);
-  server.use(errorHandler);
+  server.use(createErrorHandler(logger));
 
   return server;
 }

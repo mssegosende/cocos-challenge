@@ -1,5 +1,6 @@
 import { DataSource, MigrationExecutor } from 'typeorm';
 import { getErrorCode } from '../shared/get-error-code';
+import { logger } from '../shared/logger';
 import { AddOrdersUserIdStatusIndex1795737600000 } from './migrations/1795737600000-AddOrdersUserIdStatusIndex';
 import {
   AddMarketDataInstrumentDateUnique1795737660000,
@@ -91,12 +92,12 @@ function isMigrationDirection(value: string | undefined): value is MigrationDire
 if (require.main === module) {
   const [direction, ...flags] = process.argv.slice(2);
   if (!isMigrationDirection(direction) || flags.some((flag) => flag !== ALLOW_REMOTE_FLAG)) {
-    console.error(`Usage: run-migrations <run|revert> [${ALLOW_REMOTE_FLAG}]`);
+    logger.error(`usage: run-migrations <run|revert> [${ALLOW_REMOTE_FLAG}]`);
     process.exit(1);
   }
   const allowRemote = flags.includes(ALLOW_REMOTE_FLAG);
   if (allowRemote) {
-    console.warn(`${ALLOW_REMOTE_FLAG}: the local-only check is off.`);
+    logger.warn('local-only check off', { flag: ALLOW_REMOTE_FLAG });
   }
 
   // Imported here so that importing this module (in tests) doesn't read .env.
@@ -104,17 +105,21 @@ if (require.main === module) {
     .then(({ envs }) => runMigrations(direction, envs.DATABASE_URL, { allowRemote }))
     .then((names) => {
       if (names.length === 0) {
-        console.log(
-          direction === 'run' ? 'Nothing to apply: every migration is already applied.' : 'Nothing to revert.',
-        );
+        logger.info(direction === 'run' ? 'nothing to apply: every migration is already applied' : 'nothing to revert');
       } else {
-        console.log(`${direction === 'run' ? 'Applied' : 'Reverted'}: ${names.join(', ')}`);
+        logger.info(direction === 'run' ? 'migrations applied' : 'migration reverted', {
+          migrations: names.join(', '),
+        });
       }
     })
     .catch((error: unknown) => {
-      // Only our own messages are printed whole; any other error can include the host.
+      // Only our own messages are logged whole; any other error can include the host.
       const ownError = error instanceof NonLocalDatabaseError || error instanceof DuplicateMarketDataError;
-      console.error(ownError ? error.message : `Migrations failed (${getErrorCode(error)})`);
+      if (ownError) {
+        logger.error(error.message);
+      } else {
+        logger.error('migrations failed', { code: getErrorCode(error) });
+      }
       process.exitCode = 1;
     });
 }

@@ -189,6 +189,26 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/v1/orders/5/cancel
 
 Only the owner's `NEW` orders can be cancelled, and cancelling releases what they reserved (user 1's available cash goes from 627,500.00 to 663,000.00). Repeating a cancel returns the order again with `200`; a `FILLED` or `REJECTED` order returns `409`, and an unknown order or another user's returns `404`. Cancelling shares the rate limit of placing orders: 20 requests per minute per IP.
 
+## Logs
+
+The API writes one JSON line per request to stdout:
+
+```bash
+docker compose logs -f api
+```
+
+```json
+{"time":"2026-11-27T22:55:41.749Z","level":"info","msg":"request","requestId":"9f0e5706-f711-4a6d-827a-25292e08bfce","method":"POST","route":"/api/v1/orders","status":201,"durationMs":44}
+```
+
+- `route` is the route pattern (`/api/v1/portfolio/:userId`), never the URL, so ids and query strings stay out; it's `null` when no route matched.
+- Bodies, headers and credentials are never logged. Errors are logged only by their code (`"code":"42P01"`), with the same `requestId`.
+- Every response carries an `X-Request-Id` header. A client may send its own (1 to 64 letters, digits, `.`, `_` or `-`, sent once); otherwise the API generates a UUID.
+- If the client disconnects before the answer, the line has `"aborted": true`, and `status` is `null` when no headers had been sent yet (only then is there no real status).
+- A health check that answers `200` isn't logged: Docker calls it every 10 seconds. A failing or cut one is.
+
+Startup, migrations and shutdown use the same format.
+
 ## Run the tests
 
 Requires Docker Desktop and the dependencies installed (`npm ci`). The tests use only the test database.

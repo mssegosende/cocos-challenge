@@ -1,0 +1,22 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Provided DB",
+      "Group": "Servers",
+      "Host": "your-host.neon.tech",
+      "Port": 5432,
+      "MaintenanceDB": "neondb",
+      "Username": "your_user",
+      "SSLMode": "require"
+    },
+    "2": {
+      "Name": "Test local",
+      "Group": "Servers",
+      "Host": "postgres-test",
+      "Port": 5432,
+      "MaintenanceDB": "cocos_test",
+      "Username": "test",
+      "SSLMode": "prefer"
+    }
+  }
+}

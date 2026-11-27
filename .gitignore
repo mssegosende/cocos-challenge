@@ -1,0 +1,6 @@
+node_modules
+.env
+pgadmin/servers.json
+CLAUDE.md
+CLAUDE.local.md
+.claude/

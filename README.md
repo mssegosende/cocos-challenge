@@ -121,6 +121,24 @@ User 1 on the fresh seed (positions trimmed to one):
 
 Money and percentages are strings with 2 decimals. The seed leaves user 1 with −10 BMA (bought 20, sold 30): the position is shown as it is, and its return is `null` rather than a made-up number.
 
+## Cancel an order
+
+With the API running, cancel user 1's LIMIT BUY of 50 LOMA (order 5 on the fresh seed):
+
+```bash
+curl -X POST http://localhost:3000/api/v1/orders/5/cancel -H "Content-Type: application/json" -d '{"userId":1}'        # macOS / Linux
+```
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/v1/orders/5/cancel -ContentType 'application/json' -Body '{"userId":1}'    # Windows
+```
+
+```json
+{ "id": 5, "instrumentId": 45, "side": "BUY", "type": "LIMIT", "size": 50, "price": "710.00", "status": "CANCELLED", "datetime": "2023-07-12T15:14:20.000Z" }
+```
+
+Only the owner's `NEW` orders can be cancelled, and cancelling releases what they reserved (user 1's available cash goes from 627,500.00 to 663,000.00). Repeating a cancel returns the order again with `200`; a `FILLED` or `REJECTED` order returns `409`, and an unknown order or another user's returns `404`. Cancelling shares the rate limit of placing orders: 20 requests per minute per IP.
+
 ## Run the tests
 
 Requires Docker Desktop and the dependencies installed (`npm ci`). The tests use only the test database.

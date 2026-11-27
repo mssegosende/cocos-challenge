@@ -1,6 +1,6 @@
 import type Decimal from 'decimal.js';
 import type { LedgerOrder } from '../balance';
-import type { NewOrder, Order } from '../order';
+import type { NewOrder, Order, StoredOrder } from '../order';
 
 export interface InstrumentSummary {
   id: number;
@@ -19,4 +19,7 @@ export interface OrderStore {
   save(order: NewOrder): Promise<Order>;
   // Runs `work` in a transaction holding the user's row lock, so concurrent orders from one user can't spend the same cash.
   withUserLock<Result>(userId: number, work: (locked: LockedOrders) => Promise<Result>): Promise<Result>;
+  // One conditional UPDATE: of several concurrent calls, only one gets the order back.
+  cancelIfNew(orderId: number, userId: number): Promise<StoredOrder | null>;
+  findUserOrder(orderId: number, userId: number): Promise<StoredOrder | null>;
 }

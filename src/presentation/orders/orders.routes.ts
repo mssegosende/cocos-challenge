@@ -1,16 +1,19 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { DataSource } from 'typeorm';
+import { CancelOrder } from '../../domain/use-cases/cancel-order';
 import { PlaceOrder } from '../../domain/use-cases/place-order';
 import { TypeOrmOrderStore } from '../../infrastructure/typeorm-order-store';
 import { createOrdersController } from './orders.controller';
 
 export function createOrdersRouter(dataSource: DataSource): Router {
-  const ordersController = createOrdersController(new PlaceOrder(new TypeOrmOrderStore(dataSource)));
+  const orderStore = new TypeOrmOrderStore(dataSource);
+  const ordersController = createOrdersController(new PlaceOrder(orderStore), new CancelOrder(orderStore));
 
   // Every valid order is stored, even a REJECTED one: a client in a loop would fill the table.
+  // Cancelling shares the counter: a loop that places and cancels gets no extra room.
   // Created per router, so each server (and each test) starts with its own counter.
-  const placeOrderRateLimit = rateLimit({
+  const orderWriteRateLimit = rateLimit({
     windowMs: 60_000,
     limit: 20,
     standardHeaders: 'draft-8',
@@ -19,6 +22,7 @@ export function createOrdersRouter(dataSource: DataSource): Router {
   });
 
   const router = Router();
-  router.post('/', placeOrderRateLimit, ordersController.place);
+  router.post('/', orderWriteRateLimit, ordersController.place);
+  router.post('/:id/cancel', orderWriteRateLimit, ordersController.cancel);
   return router;
 }

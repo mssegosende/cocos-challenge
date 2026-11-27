@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { InvalidOrderError, NotFoundError } from '../../domain/errors';
+import { InvalidOrderError, NotFoundError, OrderNotCancellableError } from '../../domain/errors';
 import { getErrorCode } from '../../shared/get-error-code';
 
 // Express recognizes an error handler by its four parameters, so `_next` stays.
@@ -10,6 +10,10 @@ export function errorHandler(error: unknown, _request: Request, response: Respon
   }
   if (error instanceof InvalidOrderError) {
     response.status(400).json({ error: 'Invalid request', fields: [{ field: error.field, message: error.message }] });
+    return;
+  }
+  if (error instanceof OrderNotCancellableError) {
+    response.status(409).json({ error: error.message });
     return;
   }
 

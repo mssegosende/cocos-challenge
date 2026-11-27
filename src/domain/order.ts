@@ -37,6 +37,18 @@ export interface Order extends NewOrder {
   id: number;
 }
 
+// An order read back from the table: no column is NOT NULL and none has a CHECK, so nothing is guaranteed.
+export interface StoredOrder {
+  id: number;
+  instrumentId: number | null;
+  side: string | null;
+  type: string | null;
+  size: number | null;
+  price: Decimal | null;
+  status: string | null;
+  datetime: Date | null;
+}
+
 export interface PlacedOrder {
   order: Order;
   // Returned to the client, never stored: the table has no column for it.

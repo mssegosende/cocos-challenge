@@ -1,0 +1,44 @@
+import type Decimal from 'decimal.js';
+
+export type OrderSide = 'BUY' | 'SELL' | 'CASH_IN' | 'CASH_OUT';
+// The API accepts only BUY and SELL for now; CASH_IN and CASH_OUT come later.
+export type TradeSide = 'BUY' | 'SELL';
+export type OrderType = 'MARKET' | 'LIMIT';
+export type OrderStatus = 'NEW' | 'FILLED' | 'REJECTED' | 'CANCELLED';
+export type RejectionReason = 'INSUFFICIENT_CASH' | 'INSUFFICIENT_SHARES' | 'NO_MARKET_PRICE' | 'ZERO_SHARES';
+
+export const STOCK_INSTRUMENT_TYPE = 'ACCIONES';
+// orders.size is INT: no order can hold more shares than this.
+export const MAX_ORDER_SIZE = 2_147_483_647;
+
+type Quantity = { size: number; amount?: undefined } | { size?: undefined; amount: Decimal };
+type Pricing = { type: 'MARKET'; price?: undefined } | { type: 'LIMIT'; price: Decimal };
+
+export type OrderRequest = {
+  userId: number;
+  instrumentId: number;
+  side: TradeSide;
+} & Quantity &
+  Pricing;
+
+export interface NewOrder {
+  userId: number;
+  instrumentId: number;
+  side: TradeSide;
+  type: OrderType;
+  // null only for a REJECTED order where it can't be known (no market price).
+  size: number | null;
+  price: Decimal | null;
+  status: OrderStatus;
+  datetime: Date;
+}
+
+export interface Order extends NewOrder {
+  id: number;
+}
+
+export interface PlacedOrder {
+  order: Order;
+  // Returned to the client, never stored: the table has no column for it.
+  reason?: RejectionReason;
+}

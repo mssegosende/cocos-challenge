@@ -2,12 +2,19 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { DataSource } from 'typeorm';
 import { createHealthRouter } from './health/health.routes';
+import { errorHandler } from './middlewares/error-handler';
+import { notFoundHandler } from './middlewares/not-found';
+import { createOrdersRouter } from './orders/orders.routes';
 
 export function createServer(dataSource: DataSource): Express {
   const server = express();
 
   server.use(helmet());
+  server.use(express.json({ limit: '10kb' }));
   server.use('/api/health', createHealthRouter(dataSource));
+  server.use('/api/v1/orders', createOrdersRouter(dataSource));
+  server.use(notFoundHandler);
+  server.use(errorHandler);
 
   return server;
 }

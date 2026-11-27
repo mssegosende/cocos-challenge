@@ -79,3 +79,36 @@ npm test
 ```
 
 Each test reloads `db/database.sql` into the test database (`localhost:5433`, `cocos_test`), so anything stored there is wiped. The connection is set in `tests/setup/test-env.ts`: the tests set `DATABASE_URL` themselves, so the value in `.env` is never used, and they refuse to run against any database other than `cocos_test`.
+
+## Optional migrations
+
+Two additive, reversible and idempotent migrations, written by hand:
+
+- An index on `orders (userid, status)`: every order reads the user's `FILLED` and `NEW` orders to compute the balance.
+- A `UNIQUE (instrumentid, date)` constraint on `marketdata`: one price per instrument and day, so the latest close is never ambiguous.
+
+The API works the same without them: every test outside tests/migrations runs on the schema exactly as provided. The migrations only run against a local database: the runner refuses any `DATABASE_URL` whose host isn't `localhost` or `127.0.0.1`, or that overrides it with a `host` or `hostaddr` parameter, before connecting. They were never run against the database provided by Cocos.
+
+They use the `DATABASE_URL` in `.env` (the local `db` service by default). Before adding the `UNIQUE`, this query must return 0 rows; the migration checks it too and stops if it doesn't:
+
+```sql
+SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;
+```
+
+macOS / Linux (zsh or bash):
+
+```bash
+docker compose exec db psql -U cocos -d cocos -c "SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;"
+npm run migration:run
+npm run migration:revert    # reverts the last one; run it twice to revert both
+```
+
+Windows (PowerShell):
+
+```powershell
+docker compose exec db psql -U cocos -d cocos -c "SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;"
+npm run migration:run
+npm run migration:revert    # reverts the last one; run it twice to revert both
+```
+
+TypeORM records what ran in a `migrations` table, created in the local database the first time.

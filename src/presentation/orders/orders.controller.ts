@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
-import type { z } from 'zod';
 import type { PlacedOrder } from '../../domain/order';
 import type { PlaceOrder } from '../../domain/use-cases/place-order';
+import { toFieldErrors } from '../field-errors';
 import { placeOrderSchema } from './place-order.schema';
 
 export function createOrdersController(placeOrder: PlaceOrder) {
@@ -32,14 +32,4 @@ function toOrderResponse({ order, reason }: PlacedOrder) {
     datetime: order.datetime.toISOString(),
     ...(reason === undefined ? {} : { reason }),
   };
-}
-
-// Field names and messages only, never the values sent.
-function toFieldErrors(error: z.ZodError) {
-  return error.issues.flatMap((issue) => {
-    if (issue.code === 'unrecognized_keys') {
-      return issue.keys.map((key) => ({ field: key, message: 'Unknown field' }));
-    }
-    return [{ field: issue.path.length === 0 ? 'body' : issue.path.join('.'), message: issue.message }];
-  });
 }

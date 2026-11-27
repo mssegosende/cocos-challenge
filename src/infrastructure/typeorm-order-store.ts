@@ -6,9 +6,11 @@ import { OrderEntity } from '../data/entities/order.entity';
 import { UserEntity } from '../data/entities/user.entity';
 import type { LedgerOrder } from '../domain/balance';
 import type { NewOrder, Order, OrderSide, OrderStatus } from '../domain/order';
+import type { InstrumentInfo, LatestPrice } from '../domain/portfolio';
 import type { InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
+import type { PortfolioStore } from '../domain/ports/portfolio-store';
 
-export class TypeOrmOrderStore implements OrderStore {
+export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
   constructor(private readonly dataSource: DataSource) {}
 
   userExists(userId: number): Promise<boolean> {
@@ -20,13 +22,43 @@ export class TypeOrmOrderStore implements OrderStore {
     return instrument === null ? null : { id: instrument.id, type: instrument.type };
   }
 
+  async findInstruments(instrumentIds: number[]): Promise<InstrumentInfo[]> {
+    if (instrumentIds.length === 0) {
+      return [];
+    }
+    const instruments = await this.dataSource.getRepository(InstrumentEntity).findBy({ id: In(instrumentIds) });
+    return instruments.map((instrument) => ({ id: instrument.id, ticker: instrument.ticker, name: instrument.name }));
+  }
+
   async findLatestClose(instrumentId: number): Promise<Decimal | null> {
+    const [latestPrice] = await this.findLatestPrices([instrumentId]);
+    return latestPrice?.close ?? null;
+  }
+
+  // One query for every instrument, so a portfolio never runs one query per position.
+  async findLatestPrices(instrumentIds: number[]): Promise<LatestPrice[]> {
+    if (instrumentIds.length === 0) {
+      return [];
+    }
     // Rows without a date are skipped: ORDER BY date DESC would put them first.
-    const latest = await this.dataSource.getRepository(MarketDataEntity).findOne({
-      where: { instrumentId, date: Not(IsNull()) },
-      order: { date: 'DESC' },
-    });
-    return latest?.close ?? null;
+    // id DESC breaks ties, so the latest price is always the same row even without the optional UNIQUE.
+    const rows = await this.dataSource
+      .getRepository(MarketDataEntity)
+      .createQueryBuilder('marketData')
+      .distinctOn(['marketData.instrumentId'])
+      .where('marketData.instrumentId IN (:...instrumentIds)', { instrumentIds })
+      .andWhere('marketData.date IS NOT NULL')
+      .orderBy('marketData.instrumentId')
+      .addOrderBy('marketData.date', 'DESC')
+      .addOrderBy('marketData.id', 'DESC')
+      .getMany();
+    return rows.flatMap((row) =>
+      row.instrumentId === null ? [] : [{ instrumentId: row.instrumentId, close: row.close, previousClose: row.previousClose }],
+    );
+  }
+
+  listLedgerOrders(userId: number): Promise<LedgerOrder[]> {
+    return listLedgerOrders(this.dataSource.manager, userId);
   }
 
   save(order: NewOrder): Promise<Order> {

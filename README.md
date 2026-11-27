@@ -60,6 +60,44 @@ Expected: `{"status":"ok","db":"up"}`. If the database is unreachable, the endpo
 
 By default the API uses the local database. To use the database provided by Cocos instead, set its URL as `DATABASE_URL` in `.env`.
 
+## Get a portfolio
+
+With the API running:
+
+```bash
+curl http://localhost:3000/api/v1/portfolio/1        # macOS / Linux
+```
+
+```powershell
+curl.exe http://localhost:3000/api/v1/portfolio/1    # Windows
+```
+
+User 1 on the fresh seed (positions trimmed to one):
+
+```json
+{
+  "totalValue": "889756.00",
+  "availableCash": "627500.00",
+  "positions": [
+    {
+      "instrumentId": 31,
+      "ticker": "BMA",
+      "name": "Banco Macro S.A.",
+      "quantity": -10,
+      "availableQuantity": -10,
+      "avgPrice": "1540.00",
+      "lastPrice": "1502.80",
+      "marketValue": "-15028.00",
+      "gain": null,
+      "totalReturnPct": null,
+      "dailyReturnPct": "-1.15"
+    }
+  ]
+}
+```
+
+Money and percentages are strings with 2 decimals. The seed leaves user 1 with −10 BMA (bought 20, sold 30): the position is shown as it is, and its return is `null` rather than a made-up number.
+
 ## Run the tests
 
 Requires Docker Desktop and the dependencies installed (`npm ci`). The tests use only the test database.

@@ -1,4 +1,5 @@
 node_modules
+dist
 .env
 pgadmin/servers.json
 CLAUDE.md

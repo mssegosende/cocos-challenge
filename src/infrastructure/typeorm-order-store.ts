@@ -1,0 +1,82 @@
+import type Decimal from 'decimal.js';
+import { In, IsNull, Not, type DataSource, type EntityManager } from 'typeorm';
+import { InstrumentEntity } from '../data/entities/instrument.entity';
+import { MarketDataEntity } from '../data/entities/market-data.entity';
+import { OrderEntity } from '../data/entities/order.entity';
+import { UserEntity } from '../data/entities/user.entity';
+import type { LedgerOrder } from '../domain/balance';
+import type { NewOrder, Order, OrderSide, OrderStatus } from '../domain/order';
+import type { InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
+
+export class TypeOrmOrderStore implements OrderStore {
+  constructor(private readonly dataSource: DataSource) {}
+
+  userExists(userId: number): Promise<boolean> {
+    return this.dataSource.getRepository(UserEntity).existsBy({ id: userId });
+  }
+
+  async findInstrument(instrumentId: number): Promise<InstrumentSummary | null> {
+    const instrument = await this.dataSource.getRepository(InstrumentEntity).findOneBy({ id: instrumentId });
+    return instrument === null ? null : { id: instrument.id, type: instrument.type };
+  }
+
+  async findLatestClose(instrumentId: number): Promise<Decimal | null> {
+    // Rows without a date are skipped: ORDER BY date DESC would put them first.
+    const latest = await this.dataSource.getRepository(MarketDataEntity).findOne({
+      where: { instrumentId, date: Not(IsNull()) },
+      order: { date: 'DESC' },
+    });
+    return latest?.close ?? null;
+  }
+
+  save(order: NewOrder): Promise<Order> {
+    return saveOrder(this.dataSource.manager, order);
+  }
+
+  withUserLock<Result>(userId: number, work: (locked: LockedOrders) => Promise<Result>): Promise<Result> {
+    return this.dataSource.transaction(async (manager) => {
+      // SELECT … FOR UPDATE: a second order from the same user waits here until this one commits.
+      await manager.getRepository(UserEntity).findOne({
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      return work({
+        listLedgerOrders: () => listLedgerOrders(manager, userId),
+        save: (order) => saveOrder(manager, order),
+      });
+    });
+  }
+}
+
+async function listLedgerOrders(manager: EntityManager, userId: number): Promise<LedgerOrder[]> {
+  // The columns are nullable and have no CHECK: rows with a missing value or an unknown side can't be counted.
+  // The WHERE guarantees the values, so the casts below are safe.
+  const rows = await manager.getRepository(OrderEntity).find({
+    where: {
+      userId,
+      status: In(['FILLED', 'NEW']),
+      instrumentId: Not(IsNull()),
+      side: In(['BUY', 'SELL', 'CASH_IN', 'CASH_OUT']),
+      size: Not(IsNull()),
+      price: Not(IsNull()),
+    },
+  });
+  return rows.flatMap((row) =>
+    row.instrumentId === null || row.side === null || row.size === null || row.price === null || row.status === null
+      ? []
+      : [
+          {
+            instrumentId: row.instrumentId,
+            side: row.side as OrderSide,
+            size: row.size,
+            price: row.price,
+            status: row.status as OrderStatus,
+          },
+        ],
+  );
+}
+
+async function saveOrder(manager: EntityManager, order: NewOrder): Promise<Order> {
+  const saved = await manager.getRepository(OrderEntity).save(manager.create(OrderEntity, order));
+  return { ...order, id: saved.id };
+}

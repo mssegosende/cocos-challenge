@@ -1,0 +1,24 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import type { DataSource } from 'typeorm';
+import { PlaceOrder } from '../../domain/use-cases/place-order';
+import { TypeOrmOrderStore } from '../../infrastructure/typeorm-order-store';
+import { createOrdersController } from './orders.controller';
+
+export function createOrdersRouter(dataSource: DataSource): Router {
+  const ordersController = createOrdersController(new PlaceOrder(new TypeOrmOrderStore(dataSource)));
+
+  // Every valid order is stored, even a REJECTED one: a client in a loop would fill the table.
+  // Created per router, so each server (and each test) starts with its own counter.
+  const placeOrderRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many requests' },
+  });
+
+  const router = Router();
+  router.post('/', placeOrderRateLimit, ordersController.place);
+  return router;
+}

@@ -59,3 +59,23 @@ curl.exe http://localhost:3000/api/health    # Windows
 Expected: `{"status":"ok","db":"up"}`. If the database is unreachable, the endpoint returns `503` with `{"status":"error","db":"down"}`.
 
 By default the API uses the local database. To use the database provided by Cocos instead, set its URL as `DATABASE_URL` in `.env`.
+
+## Run the tests
+
+Requires Docker Desktop and the dependencies installed (`npm ci`). The tests use only the test database.
+
+macOS / Linux (zsh or bash):
+
+```bash
+docker compose up -d postgres-test
+npm test
+```
+
+Windows (PowerShell):
+
+```powershell
+docker compose up -d postgres-test
+npm test
+```
+
+Each test reloads `db/database.sql` into the test database (`localhost:5433`, `cocos_test`), so anything stored there is wiped. The connection is set in `tests/setup/test-env.ts`: the tests set `DATABASE_URL` themselves, so the value in `.env` is never used, and they refuse to run against any database other than `cocos_test`.

@@ -17,9 +17,7 @@ const parsedEnvs = envSchema.safeParse(process.env);
 
 if (!parsedEnvs.success) {
   // Field names and messages only: values may hold credentials.
-  const fieldErrors = parsedEnvs.error.issues.map(
-    (issue) => `  ${issue.path.join('.')}: ${issue.message}`,
-  );
+  const fieldErrors = parsedEnvs.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`);
   console.error(`Invalid environment variables:\n${fieldErrors.join('\n')}`);
   process.exit(1);
 }

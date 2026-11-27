@@ -50,7 +50,7 @@ async function availableCash(): Promise<string> {
   return response.body.availableCash;
 }
 
-describe('POST /api/v1/orders/:id/cancel · cancels the owner\'s NEW order (O6)', () => {
+describe("POST /api/v1/orders/:id/cancel · cancels the owner's NEW order (O6)", () => {
   it('returns the order as CANCELLED and stores it', async () => {
     const response = await cancelOrder(NEW_LIMIT_BUY_LOMA);
 
@@ -122,9 +122,7 @@ describe('POST /api/v1/orders/:id/cancel · repeating a cancel returns the order
   it('5 at the same time → five 200, and exactly one UPDATE changed the row', async () => {
     const cancelIfNew = jest.spyOn(TypeOrmOrderStore.prototype, 'cancelIfNew');
 
-    const responses = await Promise.all(
-      Array.from({ length: 5 }, () => cancelOrder(NEW_LIMIT_BUY_BMA)),
-    );
+    const responses = await Promise.all(Array.from({ length: 5 }, () => cancelOrder(NEW_LIMIT_BUY_BMA)));
 
     expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
     expect(responses.every((response) => response.body.status === 'CANCELLED')).toBe(true);
@@ -148,7 +146,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     expect(await storedStatus(orderId)).toBe(status);
   });
 
-  it('another user\'s order → 404, and it stays NEW', async () => {
+  it("another user's order → 404, and it stays NEW", async () => {
     const response = await cancelOrder(NEW_LIMIT_BUY_LOMA, { userId: OTHER_USER_ID });
 
     expect(response.status).toBe(404);
@@ -156,7 +154,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     expect(await storedStatus(NEW_LIMIT_BUY_LOMA)).toBe('NEW');
   });
 
-  it('an order that doesn\'t exist → 404', async () => {
+  it("an order that doesn't exist → 404", async () => {
     const response = await cancelOrder(9999);
 
     expect(response.status).toBe(404);

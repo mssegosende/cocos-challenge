@@ -64,7 +64,11 @@ describe('POST /api/v1/orders · Idempotency-Key header → 400, nothing stored'
     ],
     ['empty', () => postOrder(server, marketBuy, ''), 'Expected 1 to 255 printable ASCII characters'],
     ['empty between quotes', () => postOrder(server, marketBuy, '""'), 'Expected 1 to 255 printable ASCII characters'],
-    ['256 characters', () => postOrder(server, marketBuy, 'k'.repeat(256)), 'Expected 1 to 255 printable ASCII characters'],
+    [
+      '256 characters',
+      () => postOrder(server, marketBuy, 'k'.repeat(256)),
+      'Expected 1 to 255 printable ASCII characters',
+    ],
   ])('%s', async (_case, send, message) => {
     const response = await send();
 
@@ -102,7 +106,7 @@ describe('POST /api/v1/orders · same key and same request → the original orde
     expect(await countOrders(dataSource)).toBe(SEED_ORDERS + 1);
   });
 
-  it('the key with or without the draft\'s quotes is the same key', async () => {
+  it("the key with or without the draft's quotes is the same key", async () => {
     const first = await postOrder(server, marketBuy, '"order-pamp-001"');
     const second = await postOrder(server, marketBuy, 'order-pamp-001');
 

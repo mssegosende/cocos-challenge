@@ -6,7 +6,7 @@ import { searchInstrumentsQuerySchema } from './instruments.schema';
 
 export function createInstrumentsController(searchInstruments: SearchInstruments) {
   return {
-    async search(request: Request, response: Response): Promise<void> {
+    search: async (request: Request, response: Response): Promise<void> => {
       const parsed = searchInstrumentsQuerySchema.safeParse(request.query);
       if (!parsed.success) {
         response.status(400).json({ error: 'Invalid request', fields: toFieldErrors(parsed.error) });

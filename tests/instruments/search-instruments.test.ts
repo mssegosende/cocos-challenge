@@ -55,13 +55,16 @@ describe('GET /api/v1/instruments', () => {
     ]);
   });
 
-  it.each(['', '?q=', '?q=%20%20'])('an empty query (%s) returns every stock and no ARS (I-s3)', async (queryString) => {
-    const response = await search(queryString);
+  it.each(['', '?q=', '?q=%20%20'])(
+    'an empty query (%s) returns every stock and no ARS (I-s3)',
+    async (queryString) => {
+      const response = await search(queryString);
 
-    expect(response.status).toBe(200);
-    expect(response.body).toHaveLength(STOCK_COUNT);
-    expect(tickers(response.body)).not.toContain('ARS');
-  });
+      expect(response.status).toBe(200);
+      expect(response.body).toHaveLength(STOCK_COUNT);
+      expect(tickers(response.body)).not.toContain('ARS');
+    },
+  );
 
   it.each(['ars', 'pesos'])('never returns ARS (%s) (I-s3)', async (query) => {
     const response = await search(`?q=${query}`);

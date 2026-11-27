@@ -40,7 +40,7 @@ describe('graceful shutdown', () => {
     await startServer(300);
     const inFlight = fetch(`${baseUrl}/slow`);
     await slowRequestArrived;
-    const closeDatabase = jest.fn(async () => undefined);
+    const closeDatabase = jest.fn(() => Promise.resolve());
 
     const shutdown = closeGracefully(httpServer, closeDatabase, 2000);
 
@@ -56,7 +56,7 @@ describe('graceful shutdown', () => {
     await startServer(null);
     const stuck = fetch(`${baseUrl}/slow`).catch((error: unknown) => error);
     await slowRequestArrived;
-    const closeDatabase = jest.fn(async () => undefined);
+    const closeDatabase = jest.fn(() => Promise.resolve());
 
     const outcome = await closeGracefully(httpServer, closeDatabase, 200);
 

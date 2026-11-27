@@ -18,7 +18,11 @@ describe('computeShareBalance (S-s2)', () => {
   });
 
   it('keeps the inconsistent seed position as-is (BMA −10)', () => {
-    expect(computeShareBalance(userOneOrders, BMA)).toEqual({ quantity: -10, reservedQuantity: 0, availableQuantity: -10 });
+    expect(computeShareBalance(userOneOrders, BMA)).toEqual({
+      quantity: -10,
+      reservedQuantity: 0,
+      availableQuantity: -10,
+    });
   });
 
   it('a LIMIT SELL in NEW reserves shares', () => {
@@ -26,6 +30,10 @@ describe('computeShareBalance (S-s2)', () => {
       ...userOneOrders,
       { instrumentId: PAMP, side: 'SELL', size: 15, price: new Decimal('990'), status: 'NEW' },
     ];
-    expect(computeShareBalance(withPendingSell, PAMP)).toEqual({ quantity: 40, reservedQuantity: 15, availableQuantity: 25 });
+    expect(computeShareBalance(withPendingSell, PAMP)).toEqual({
+      quantity: 40,
+      reservedQuantity: 15,
+      availableQuantity: 25,
+    });
   });
 });

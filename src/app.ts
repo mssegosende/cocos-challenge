@@ -17,7 +17,9 @@ async function main(): Promise<void> {
 
   const hasIdempotencyTable = await idempotencyTableExists(dataSource);
   if (!hasIdempotencyTable) {
-    console.warn('The idempotency_keys table is missing: POST /api/v1/orders answers 501 until you run npm run migration:run');
+    console.warn(
+      'The idempotency_keys table is missing: POST /api/v1/orders answers 501 until you run npm run migration:run',
+    );
   }
 
   const server = createServer(dataSource, { idempotencyTableExists: hasIdempotencyTable });

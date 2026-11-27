@@ -85,13 +85,19 @@ function buildPosition(
   };
 }
 
-export function buildPortfolio(orders: LedgerOrder[], instruments: InstrumentInfo[], latestPrices: LatestPrice[]): Portfolio {
+export function buildPortfolio(
+  orders: LedgerOrder[],
+  instruments: InstrumentInfo[],
+  latestPrices: LatestPrice[],
+): Portfolio {
   const { cash, availableCash } = computeCashBalance(orders);
   const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
   const pricesById = new Map(latestPrices.map((latestPrice) => [latestPrice.instrumentId, latestPrice]));
 
   const positions = tradedInstrumentIds(orders)
-    .map((instrumentId) => buildPosition(orders, instrumentId, instrumentsById.get(instrumentId), pricesById.get(instrumentId)))
+    .map((instrumentId) =>
+      buildPosition(orders, instrumentId, instrumentsById.get(instrumentId), pricesById.get(instrumentId)),
+    )
     .filter((position) => position.quantity !== 0)
     .sort((first, second) => (first.ticker ?? '').localeCompare(second.ticker ?? ''));
 

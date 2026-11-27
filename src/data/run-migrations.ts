@@ -104,7 +104,9 @@ if (require.main === module) {
     .then(({ envs }) => runMigrations(direction, envs.DATABASE_URL, { allowRemote }))
     .then((names) => {
       if (names.length === 0) {
-        console.log(direction === 'run' ? 'Nothing to apply: every migration is already applied.' : 'Nothing to revert.');
+        console.log(
+          direction === 'run' ? 'Nothing to apply: every migration is already applied.' : 'Nothing to revert.',
+        );
       } else {
         console.log(`${direction === 'run' ? 'Applied' : 'Reverted'}: ${names.join(', ')}`);
       }

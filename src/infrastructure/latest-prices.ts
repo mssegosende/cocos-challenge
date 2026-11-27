@@ -20,6 +20,8 @@ export async function findLatestPrices(dataSource: DataSource, instrumentIds: nu
     .addOrderBy('marketData.id', 'DESC')
     .getMany();
   return rows.flatMap((row) =>
-    row.instrumentId === null ? [] : [{ instrumentId: row.instrumentId, close: row.close, previousClose: row.previousClose }],
+    row.instrumentId === null
+      ? []
+      : [{ instrumentId: row.instrumentId, close: row.close, previousClose: row.previousClose }],
   );
 }

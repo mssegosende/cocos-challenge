@@ -7,7 +7,7 @@ import { portfolioParamsSchema } from './portfolio.schema';
 
 export function createPortfolioController(getPortfolio: GetPortfolio) {
   return {
-    async get(request: Request, response: Response): Promise<void> {
+    get: async (request: Request, response: Response): Promise<void> => {
       const parsed = portfolioParamsSchema.safeParse(request.params);
       if (!parsed.success) {
         response.status(400).json({ error: 'Invalid request', fields: toFieldErrors(parsed.error) });

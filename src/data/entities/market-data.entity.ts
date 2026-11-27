@@ -23,7 +23,14 @@ export class MarketDataEntity {
   @Column({ type: 'numeric', name: 'close', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   close!: Decimal | null;
 
-  @Column({ type: 'numeric', name: 'previousclose', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  @Column({
+    type: 'numeric',
+    name: 'previousclose',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: decimalTransformer,
+  })
   previousClose!: Decimal | null;
 
   // The brief says datetime, but the column is date (a DATE); TypeORM returns it as 'YYYY-MM-DD'.

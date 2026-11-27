@@ -30,7 +30,10 @@ describe('averageBuyPrice (S-s4)', () => {
   });
 
   it('sells do not change it', () => {
-    const withSell: LedgerOrder[] = [...orders, { instrumentId: PAMP, side: 'SELL', size: 20, price: new Decimal('500'), status: 'FILLED' }];
+    const withSell: LedgerOrder[] = [
+      ...orders,
+      { instrumentId: PAMP, side: 'SELL', size: 20, price: new Decimal('500'), status: 'FILLED' },
+    ];
     expect(averageBuyPrice(withSell, PAMP)?.toFixed(2)).toBe('175.00');
   });
 });
@@ -119,7 +122,9 @@ describe('buildPortfolio', () => {
   });
 
   it('without a previous close: no daily return', () => {
-    const orders: LedgerOrder[] = [{ instrumentId: PAMP, side: 'BUY', size: 1, price: new Decimal('900'), status: 'FILLED' }];
+    const orders: LedgerOrder[] = [
+      { instrumentId: PAMP, side: 'BUY', size: 1, price: new Decimal('900'), status: 'FILLED' },
+    ];
     const prices = [{ instrumentId: PAMP, close: new Decimal('925.85'), previousClose: null }];
 
     const [position] = buildPortfolio(orders, userOneInstruments, prices).positions;

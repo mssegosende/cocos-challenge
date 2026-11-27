@@ -1,0 +1,11 @@
+dist
+coverage
+package-lock.json
+# The seed is the provided file, as is.
+db
+# Hand-written docs: Prettier would rewrite their lists and tables.
+*.md
+# Never formatted, even if the ignore settings change: they hold credentials.
+.env
+pgadmin/servers.json
+.claude/

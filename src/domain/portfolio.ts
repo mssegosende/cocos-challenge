@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { computeCashBalance, computeShareBalance, type LedgerOrder } from './balance';
+import { percentChange } from './returns';
 
 export interface InstrumentInfo {
   id: number;
@@ -33,9 +34,7 @@ export interface Portfolio {
   positions: Position[];
 }
 
-const ONE_HUNDRED = new Decimal(100);
-
-// Instruments the user has traded; ARS only moves through CASH_IN/CASH_OUT, so it never shows up.
+// ARS only moves through CASH_IN/CASH_OUT, so keeping BUY and SELL leaves it out.
 export function tradedInstrumentIds(orders: LedgerOrder[]): number[] {
   const tradedIds = orders
     .filter((order) => order.status === 'FILLED' && (order.side === 'BUY' || order.side === 'SELL'))
@@ -54,13 +53,6 @@ export function averageBuyPrice(orders: LedgerOrder[], instrumentId: number): De
     }
   }
   return boughtShares === 0 ? null : boughtValue.dividedBy(boughtShares);
-}
-
-function percentChange(current: Decimal | null, reference: Decimal | null): Decimal | null {
-  if (current === null || reference === null || reference.isZero()) {
-    return null;
-  }
-  return current.dividedBy(reference).minus(1).times(ONE_HUNDRED);
 }
 
 function buildPosition(

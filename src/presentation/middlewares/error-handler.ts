@@ -13,7 +13,8 @@ export function errorHandler(error: unknown, _request: Request, response: Respon
     return;
   }
 
-  // express.json errors: malformed JSON (400) or a body over the limit (413).
+  // express.json errors arrive with their own status (400 malformed JSON, 413 over the limit) and a message
+  // that can echo the body: keep the status, replace the message.
   const clientStatus = getClientErrorStatus(error);
   if (clientStatus !== null) {
     const message = clientStatus === 413 ? 'Request body too large' : 'Malformed request body';

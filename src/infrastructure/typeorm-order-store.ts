@@ -1,7 +1,6 @@
 import type Decimal from 'decimal.js';
 import { In, IsNull, Not, type DataSource, type EntityManager } from 'typeorm';
 import { InstrumentEntity } from '../data/entities/instrument.entity';
-import { MarketDataEntity } from '../data/entities/market-data.entity';
 import { OrderEntity } from '../data/entities/order.entity';
 import { UserEntity } from '../data/entities/user.entity';
 import type { LedgerOrder } from '../domain/balance';
@@ -9,6 +8,7 @@ import type { NewOrder, Order, OrderSide, OrderStatus } from '../domain/order';
 import type { InstrumentInfo, LatestPrice } from '../domain/portfolio';
 import type { InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
 import type { PortfolioStore } from '../domain/ports/portfolio-store';
+import { findLatestPrices } from './latest-prices';
 
 export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
   constructor(private readonly dataSource: DataSource) {}
@@ -35,26 +35,8 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
     return latestPrice?.close ?? null;
   }
 
-  // One query for every instrument, so a portfolio never runs one query per position.
-  async findLatestPrices(instrumentIds: number[]): Promise<LatestPrice[]> {
-    if (instrumentIds.length === 0) {
-      return [];
-    }
-    // Rows without a date are skipped: ORDER BY date DESC would put them first.
-    // id DESC breaks ties, so the latest price is always the same row even without the optional UNIQUE.
-    const rows = await this.dataSource
-      .getRepository(MarketDataEntity)
-      .createQueryBuilder('marketData')
-      .distinctOn(['marketData.instrumentId'])
-      .where('marketData.instrumentId IN (:...instrumentIds)', { instrumentIds })
-      .andWhere('marketData.date IS NOT NULL')
-      .orderBy('marketData.instrumentId')
-      .addOrderBy('marketData.date', 'DESC')
-      .addOrderBy('marketData.id', 'DESC')
-      .getMany();
-    return rows.flatMap((row) =>
-      row.instrumentId === null ? [] : [{ instrumentId: row.instrumentId, close: row.close, previousClose: row.previousClose }],
-    );
+  findLatestPrices(instrumentIds: number[]): Promise<LatestPrice[]> {
+    return findLatestPrices(this.dataSource, instrumentIds);
   }
 
   listLedgerOrders(userId: number): Promise<LedgerOrder[]> {

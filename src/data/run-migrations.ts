@@ -40,7 +40,6 @@ export function createMigrationDataSource(databaseUrl: string): DataSource {
   });
 }
 
-// Returns the names of the migrations applied (run) or reverted (revert).
 export async function runMigrations(
   direction: MigrationDirection,
   databaseUrl: string,

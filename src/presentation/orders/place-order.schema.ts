@@ -19,6 +19,12 @@ export const placeOrderSchema = z
     amount: money.optional(),
     price: money.optional(),
   })
+  .meta({
+    examples: [
+      { userId: 1, instrumentId: 47, side: 'BUY', type: 'MARKET', size: 10 },
+      { userId: 1, instrumentId: 47, side: 'BUY', type: 'LIMIT', amount: '1000.00', price: '900.00' },
+    ],
+  })
   .transform((body, context): OrderRequest => {
     const base = { userId: body.userId, instrumentId: body.instrumentId, side: body.side };
 

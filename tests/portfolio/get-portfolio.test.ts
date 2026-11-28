@@ -1,7 +1,9 @@
 import type { Express } from 'express';
 import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
+import { portfolioResponseSchema } from '../../src/presentation/portfolio/portfolio-response.schema';
 import { createServer } from '../../src/presentation/server';
+import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
 import { resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 import { PAMP } from '../fixtures/seed';
@@ -34,6 +36,7 @@ describe('GET /api/v1/portfolio/:userId', () => {
     const response = await getPortfolio(1);
 
     expect(response.status).toBe(200);
+    portfolioResponseSchema.parse(response.body);
     expect(response.body).toEqual({
       totalValue: '889756.00',
       availableCash: '627500.00',
@@ -92,6 +95,7 @@ describe('GET /api/v1/portfolio/:userId', () => {
     const response = await getPortfolio(999);
 
     expect(response.status).toBe(404);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error: 'User not found' });
   });
 
@@ -99,6 +103,7 @@ describe('GET /api/v1/portfolio/:userId', () => {
     const response = await getPortfolio(userId);
 
     expect(response.status).toBe(400);
+    invalidRequestResponseSchema.parse(response.body);
     expect(response.body.fields).toEqual([expect.objectContaining({ field: 'userId' })]);
   });
 

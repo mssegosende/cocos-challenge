@@ -5,7 +5,7 @@ import type { Logger, LogFields } from '../../shared/logger';
 export const REQUEST_ID_HEADER = 'X-Request-Id';
 
 // Bounded length and characters: a client's id ends up in every log line, so it can't carry anything else.
-const VALID_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+export const VALID_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const HEALTH_ROUTE = '/api/health';
 
 export function requestIdOf(response: Response): string {

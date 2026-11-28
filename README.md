@@ -189,6 +189,12 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/v1/orders/5/cancel
 
 Only the owner's `NEW` orders can be cancelled, and cancelling releases what they reserved (user 1's available cash goes from 627,500.00 to 663,000.00). Repeating a cancel returns the order again with `200`; a `FILLED` or `REJECTED` order returns `409`, and an unknown order or another user's returns `404`. Cancelling shares the rate limit of placing orders: 20 requests per minute per IP.
 
+## API docs
+
+With the API running, Swagger UI is at http://localhost:3000/api/docs, and the raw spec (OpenAPI 3.1) at http://localhost:3000/api/docs/openapi.json.
+
+The spec is generated from the same Zod schemas that validate the requests, so the docs can't drift from the validation. A test fails if a route has no operation in the spec, or an operation has no route, and the tests check real responses against their documented schemas.
+
 ## Logs
 
 The API writes one JSON line per request to stdout:

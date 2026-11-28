@@ -1,7 +1,9 @@
 import type { Express } from 'express';
 import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
+import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
 import { createServer } from '../../src/presentation/server';
+import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
 import { countOrders, resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 
@@ -58,6 +60,7 @@ describe('POST /api/v1/orders · invalid requests → 400 (413 if too large), no
     const response = await placeOrder(body);
 
     expect(response.status).toBe(400);
+    invalidRequestResponseSchema.parse(response.body);
     expect(response.body.error).toBe('Invalid request');
     expect(response.body.fields).toEqual(expect.arrayContaining([expect.objectContaining({ field })]));
     expect(await countOrders(dataSource)).toBe(11);
@@ -94,6 +97,7 @@ describe('POST /api/v1/orders · invalid requests → 400 (413 if too large), no
     const response = await placeOrder({ ...marketBuy, size: 1, note: 'x'.repeat(11 * 1024) });
 
     expect(response.status).toBe(413);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error: 'Request body too large' });
     expect(await countOrders(dataSource)).toBe(11);
   });
@@ -107,6 +111,7 @@ describe('POST /api/v1/orders · unknown user or instrument → 404 (U-s1)', () 
     const response = await placeOrder(body);
 
     expect(response.status).toBe(404);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error });
     expect(await countOrders(dataSource)).toBe(11);
   });
@@ -117,6 +122,7 @@ describe('POST /api/v1/orders · business rejections → 201 REJECTED, stored', 
     const response = await placeOrder({ ...marketBuy, instrumentId: PGR, amount: '10000.00' });
 
     expect(response.status).toBe(201);
+    orderResponseSchema.parse(response.body);
     expect(response.body).toMatchObject({ status: 'REJECTED', reason: 'NO_MARKET_PRICE', size: null, price: null });
     expect(await countOrders(dataSource)).toBe(12);
   });
@@ -168,6 +174,7 @@ describe('POST /api/v1/orders · accepted orders → 201', () => {
     const response = await placeOrder({ ...marketBuy, size: 10 });
 
     expect(response.status).toBe(201);
+    orderResponseSchema.parse(response.body);
     expect(response.body).toEqual({
       id: 12,
       instrumentId: PAMP,
@@ -224,6 +231,7 @@ describe('POST /api/v1/orders · rate limit', () => {
     const limited = await placeOrder({});
 
     expect(limited.status).toBe(429);
+    errorResponseSchema.parse(limited.body);
     expect(limited.body).toEqual({ error: 'Too many requests' });
     expect(limited.headers['ratelimit-policy']).toBeDefined();
   });

@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { dataSource } from '../../src/data/data-source';
+import { PlaceOrder } from '../../src/domain/use-cases/place-order';
 import { createServer } from '../../src/presentation/server';
 import { createLogger } from '../../src/shared/logger';
 import { resetDatabase } from '../helpers/database';
@@ -112,6 +113,8 @@ describe('request logging · one JSON line per request', () => {
     await holder.connect();
     await holder.startTransaction();
     await holder.query('SELECT id FROM users WHERE id = 1 FOR UPDATE');
+    // Calls through: it only keeps the promise of the order the client is about to abandon.
+    const placeOrderCalls = jest.spyOn(PlaceOrder.prototype, 'execute');
     try {
       const cut = postOrder(server, { userId: 1, instrumentId: 47, side: 'BUY', type: 'MARKET', size: 1 }).timeout(200);
       await expect(cut).rejects.toThrow(/Timeout/);
@@ -121,6 +124,11 @@ describe('request logging · one JSON line per request', () => {
     } finally {
       await holder.rollbackTransaction();
       await holder.release();
+      // The client left, but the server is still placing the order: wait until its transaction has ended, or the next
+      // test's DROP TABLE deadlocks with it. Without the call, allSettled([]) would resolve at once and wait for nothing.
+      expect(placeOrderCalls).toHaveBeenCalledTimes(1);
+      await Promise.allSettled(placeOrderCalls.mock.results.map((result) => result.value as Promise<unknown>));
+      placeOrderCalls.mockRestore();
     }
   });
 });
@@ -177,15 +185,20 @@ describe('request logging · errors and health', () => {
   });
 
   it('a health check the client cuts before the answer is logged, with status null', async () => {
-    const slow = {
-      query: () => new Promise((resolve) => setTimeout(() => resolve([]), 300)),
-    } as unknown as DataSource;
+    let answerQuery: () => void = () => undefined;
+    const queryAnswered = new Promise<unknown[]>((resolve) => {
+      answerQuery = () => resolve([]);
+    });
+    const slow = { query: () => queryAnswered } as unknown as DataSource;
 
     const cut = request(serverOn(slow)).get('/api/health').timeout(100);
     await expect(cut).rejects.toThrow(/Timeout/);
 
     const [entry] = await logEntries(1);
     expect(entry).toMatchObject({ route: '/api/health', status: null, aborted: true });
+    // The server is still waiting on the fake query: answer it and let the handler finish before the next test.
+    answerQuery();
+    await queryAnswered;
   });
 
   it('a failing health check is logged', async () => {

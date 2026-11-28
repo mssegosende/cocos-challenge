@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { dataSource } from '../../src/data/data-source';
 import { PlaceOrder } from '../../src/domain/use-cases/place-order';
+import { errorResponseSchema } from '../../src/presentation/response-formats';
 import { createServer } from '../../src/presentation/server';
 import { createLogger } from '../../src/shared/logger';
 import { resetDatabase } from '../helpers/database';
@@ -165,6 +166,7 @@ describe('request logging · errors and health', () => {
 
     const entries = await logEntries(2);
     expect(response.status).toBe(500);
+    errorResponseSchema.parse(response.body);
     expect(entries).toContainEqual(
       expect.objectContaining({
         level: 'error',

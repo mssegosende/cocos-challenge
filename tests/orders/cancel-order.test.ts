@@ -3,7 +3,9 @@ import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import type { StoredOrder } from '../../src/domain/order';
 import { TypeOrmOrderStore } from '../../src/infrastructure/typeorm-order-store';
+import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
 import { createServer } from '../../src/presentation/server';
+import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
 import { resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 import { LOMA, PAMP } from '../fixtures/seed';
@@ -55,6 +57,7 @@ describe("POST /api/v1/orders/:id/cancel · cancels the owner's NEW order (O6)",
     const response = await cancelOrder(NEW_LIMIT_BUY_LOMA);
 
     expect(response.status).toBe(200);
+    orderResponseSchema.parse(response.body);
     expect(response.body).toEqual({
       id: NEW_LIMIT_BUY_LOMA,
       instrumentId: LOMA,
@@ -142,6 +145,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     const response = await cancelOrder(orderId);
 
     expect(response.status).toBe(409);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error: 'Only NEW orders can be cancelled' });
     expect(await storedStatus(orderId)).toBe(status);
   });
@@ -150,6 +154,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     const response = await cancelOrder(NEW_LIMIT_BUY_LOMA, { userId: OTHER_USER_ID });
 
     expect(response.status).toBe(404);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error: 'Order not found' });
     expect(await storedStatus(NEW_LIMIT_BUY_LOMA)).toBe('NEW');
   });
@@ -182,6 +187,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     const response = await request(server).post(`/api/v1/orders/${NEW_LIMIT_BUY_LOMA}/cancel`);
 
     expect(response.status).toBe(400);
+    invalidRequestResponseSchema.parse(response.body);
     expect(response.body.fields).toEqual([expect.objectContaining({ field: 'userId' })]);
   });
 
@@ -194,6 +200,7 @@ describe('POST /api/v1/orders/:id/cancel · errors', () => {
     const limited = await cancelOrder(NEW_LIMIT_BUY_LOMA);
 
     expect(limited.status).toBe(429);
+    errorResponseSchema.parse(limited.body);
     expect(limited.body).toEqual({ error: 'Too many requests' });
     expect(await storedStatus(NEW_LIMIT_BUY_LOMA)).toBe('NEW');
   });

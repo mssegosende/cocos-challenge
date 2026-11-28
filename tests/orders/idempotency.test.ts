@@ -3,7 +3,9 @@ import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { idempotencyTableExists } from '../../src/infrastructure/idempotency-table';
 import { TypeOrmOrderStore } from '../../src/infrastructure/typeorm-order-store';
+import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
 import { createServer } from '../../src/presentation/server';
+import { errorResponseSchema } from '../../src/presentation/response-formats';
 import { countIdempotencyKeys, countOrders, resetDatabase } from '../helpers/database';
 import { newIdempotencyKey, postOrder } from '../helpers/orders';
 
@@ -102,6 +104,7 @@ describe('POST /api/v1/orders · same key and same request → the original orde
     expect(first.headers['idempotent-replayed']).toBeUndefined();
     expect(second.status).toBe(201);
     expect(second.headers['idempotent-replayed']).toBe('true');
+    orderResponseSchema.parse(second.body);
     expect(second.body).toEqual(first.body);
     expect(await countOrders(dataSource)).toBe(SEED_ORDERS + 1);
   });
@@ -182,6 +185,7 @@ describe('POST /api/v1/orders · when the key creates a new order', () => {
     const response = await postOrder(server, { ...marketBuy, size: 11 }, key);
 
     expect(response.status).toBe(422);
+    errorResponseSchema.parse(response.body);
     expect(response.body).toEqual({ error: 'Idempotency-Key was already used with a different request' });
     expect(await countOrders(dataSource)).toBe(SEED_ORDERS + 1);
   });
@@ -260,6 +264,7 @@ describe('POST /api/v1/orders · without idempotency_keys → 501, nothing store
     const cancelled = await request(withoutTable).post('/api/v1/orders/5/cancel').send({ userId: USER_ID });
 
     expect(placed.status).toBe(501);
+    errorResponseSchema.parse(placed.body);
     expect(placed.body).toEqual(unavailable);
     expect(await countOrders(dataSource)).toBe(SEED_ORDERS);
     expect(cancelled.status).toBe(200);
@@ -290,6 +295,7 @@ describe('POST /api/v1/orders · lock timeout', () => {
       const response = await postOrder(server, marketBuy);
 
       expect(response.status).toBe(503);
+      errorResponseSchema.parse(response.body);
       expect(response.headers['retry-after']).toBe('1');
       expect(response.body).toEqual({ error: 'Orders are busy, try again' });
     } finally {

@@ -1,7 +1,9 @@
 import type { Express } from 'express';
 import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
+import { instrumentsResponseSchema } from '../../src/presentation/instruments/instruments-response.schema';
 import { createServer } from '../../src/presentation/server';
+import { invalidRequestResponseSchema } from '../../src/presentation/response-formats';
 import { resetDatabase } from '../helpers/database';
 
 // db/database.sql has 66 instruments: 65 stocks and ARS (MONEDA).
@@ -33,6 +35,7 @@ describe('GET /api/v1/instruments', () => {
     const response = await search('?q=pamp');
 
     expect(response.status).toBe(200);
+    instrumentsResponseSchema.parse(response.body);
     expect(response.body).toEqual([
       { id: 47, ticker: 'PAMP', name: 'Pampa Holding S.A.', lastPrice: '925.85', dailyReturnPct: '0.44' },
     ]);
@@ -107,6 +110,7 @@ describe('GET /api/v1/instruments', () => {
     const response = await search(queryString);
 
     expect(response.status).toBe(400);
+    invalidRequestResponseSchema.parse(response.body);
     expect(response.body.fields).toEqual([expect.objectContaining({ field: 'q' })]);
   });
 });

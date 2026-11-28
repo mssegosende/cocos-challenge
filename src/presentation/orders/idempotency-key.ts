@@ -2,7 +2,7 @@ import type { Request } from 'express';
 
 export const IDEMPOTENCY_KEY_FIELD = 'Idempotency-Key';
 
-const PRINTABLE_ASCII_KEY = /^[\x20-\x7E]{1,255}$/;
+export const PRINTABLE_ASCII_KEY = /^[\x20-\x7E]{1,255}$/;
 
 export type IdempotencyKeyResult = { success: true; key: string } | { success: false; message: string };
 

@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { DataSource } from 'typeorm';
 import { logger as sharedLogger, type Logger } from '../shared/logger';
+import { createDocsRouter } from './docs/docs.routes';
 import { createHealthRouter } from './health/health.routes';
 import { createInstrumentsRouter } from './instruments/instruments.routes';
 import { createErrorHandler } from './middlewares/error-handler';
@@ -27,6 +28,7 @@ export function createServer(
   server.use(helmet());
   server.use(express.json({ limit: '10kb' }));
   server.use('/api/health', createHealthRouter(dataSource));
+  server.use('/api/docs', createDocsRouter());
   server.use('/api/v1/instruments', createInstrumentsRouter(dataSource));
   server.use('/api/v1/orders', createOrdersRouter(dataSource, idempotencyTableExists));
   server.use('/api/v1/portfolio', createPortfolioRouter(dataSource));

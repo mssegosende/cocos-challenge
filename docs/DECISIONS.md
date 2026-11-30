@@ -18,10 +18,10 @@ Discarded: altering the provided tables (`NOT NULL`, `CHECK`), which could break
 Test: `tests/orders/idempotency.test.ts` (501 without the table, checked at startup and when it disappears at runtime).
 
 **Two optional migrations: an index and a `UNIQUE`.**
-Chosen: an index on `orders (userid, status)` and `UNIQUE (instrumentid, date)` on `marketdata`. Hand-written, additive, reversible and idempotent; the `UNIQUE` checks for duplicates first and stops if there are any.
-Why: every order reads the user's `FILLED` and `NEW` orders, and one price per instrument and day keeps "the latest close" unambiguous.
+Chosen: an index on `orders (userid, status)` and `UNIQUE (instrumentid, date)` on `marketdata`. Hand-written, additive, reversible and idempotent; the `UNIQUE` checks for duplicates first and fails with a clear message if there are any. The runner applies the required `idempotency_keys` first and each optional migration on its own, so a failing optional one is logged as a warning, the runner exits 0, and it never blocks the required table.
+Why: every order reads the user's `FILLED` and `NEW` orders, and one price per instrument and day keeps "the latest close" unambiguous. Neither is needed to place orders, so neither may stop the migration that is.
 Discarded: `migration:generate`, which proposes dropping and recreating columns against this schema; no migrations at all, which leaves the latest price ambiguous if a duplicate row ever appears.
-Test: `tests/migrations/optional-migrations.test.ts`.
+Test: `tests/migrations/optional-migrations.test.ts` (with a duplicated price, `idempotency_keys` is created and the `UNIQUE` reported; it fails with the old single pass).
 
 **Migrations only against a local database.**
 Chosen: the runner refuses any `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `db` (the compose service), or that overrides it with a `host` or `hostaddr` parameter, before it creates any connection. `--allow-remote` lifts the check on purpose.
@@ -178,5 +178,7 @@ They protect against different things, and the API needs both.
 **Line-ending ghosts.** On Windows, `core.autocrlf` left files with CRLF: Prettier rewrote 42 of them to LF and `git status` showed them as modified with no content change, and the seed's hash differed from the official one. Caught by comparing files without whitespace and by hashing the seed; `.gitattributes` now sets LF everywhere and leaves `db/database.sql` untouched (`-text`).
 
 **A secret scanner that scanned nothing.** `gitleaks-action` only scans the commits of a push, skipping merges and following the first parent; with `merge --no-ff`, that's none of the merged work. Caught by reading the action's source; CI runs the gitleaks CLI over the whole history instead.
+
+**An optional migration blocked the required one.** The runner applied the three migrations in timestamp order, and the optional `UNIQUE` ran before `idempotency_keys`. With a duplicated `(instrumentid, date)` in `marketdata`, the `UNIQUE` failed, the runner stopped, and `idempotency_keys` was never created: placing orders answered `501`, and in Docker the API didn't even start. Caught by a review question about running against another database, and proven against the test database with a duplicated row before changing anything. The runner now applies the required migration first and each optional one on its own.
 
 **A clean package with a vulnerable tree.** The Bruno CLI had no advisories of its own, but `npm audit` of its dependency tree found 8 high (axios, a faker helper, form-data, js-yaml). It was never run; the collection is checked request by request instead.

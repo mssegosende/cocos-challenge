@@ -7,13 +7,16 @@ const TEST_DATABASE_NAME = 'cocos_test';
 const seedSql = readFileSync(path.join(__dirname, '..', '..', 'db', 'database.sql'), 'utf8');
 
 // DROP, not TRUNCATE: the seed recreates the tables and the ids restart, so tests can expect id 12.
-// idempotency_keys is recreated too: placing orders needs it.
+// idempotency_keys is recreated too: placing orders needs it. TypeORM's migrations table goes as well: the runner
+// tests create it, and what it records would change what the next run applies.
 export async function resetDatabase(dataSource: DataSource): Promise<void> {
   const [{ name }] = await dataSource.query('SELECT current_database() AS name');
   if (name !== TEST_DATABASE_NAME) {
     throw new Error(`Refusing to reset "${name}": tests only run against ${TEST_DATABASE_NAME}`);
   }
-  await dataSource.query('DROP TABLE IF EXISTS idempotency_keys, orders, marketdata, instruments, users CASCADE');
+  await dataSource.query(
+    'DROP TABLE IF EXISTS migrations, idempotency_keys, orders, marketdata, instruments, users CASCADE',
+  );
   await dataSource.query(seedSql);
 
   const queryRunner = dataSource.createQueryRunner();

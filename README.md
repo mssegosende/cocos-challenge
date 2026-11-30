@@ -64,7 +64,7 @@ The API works on the provided schema as is, except for one table: `POST /api/v1/
 npm run migration:run -- --allow-remote
 ```
 
-That applies the three migrations. `idempotency_keys` is the required one; the index on `orders (userid, status)` and the `UNIQUE (instrumentid, date)` on `marketdata` are optional, and the API behaves the same without them. The runner has no option to apply only the required one: its SQL is in `src/data/migrations/1795737720000-CreateIdempotencyKeys.ts` if you prefer to run just that.
+The runner applies the required migration, `idempotency_keys`, first, and then the two optional ones: the index on `orders (userid, status)` and the `UNIQUE (instrumentid, date)` on `marketdata`, which the API doesn't need. An optional migration that fails doesn't block the required one: for example, if `marketdata` has duplicated `(instrumentid, date)` rows, the `UNIQUE` is skipped with a warning that includes the query to find them, the runner still exits 0, and placing orders works.
 
 ### Smoke test
 
@@ -296,16 +296,16 @@ Startup, migrations and shutdown use the same format.
 Three hand-written migrations, all additive, reversible and idempotent:
 
 - **Required to place orders:** the `idempotency_keys` table, one row per user and key, tied to the order it created.
-- **Optional:** an index on `orders (userid, status)`, which every balance query uses; and `UNIQUE (instrumentid, date)` on `marketdata`, so the latest close is never ambiguous. Before adding it, the migration checks there are no duplicates and stops if there are.
+- **Optional:** an index on `orders (userid, status)`, which every balance query uses; and `UNIQUE (instrumentid, date)` on `marketdata`, so the latest close is never ambiguous. Before adding it, the migration checks there are no duplicates; if there are, it's skipped with a warning and the query that finds them.
 
-In Docker the `api` container applies all three to `db` every time it starts and does nothing when they're already applied. With Node:
+The runner applies the required one first and then each optional one on its own, so a failing optional migration never blocks `idempotency_keys`: the runner logs a warning and still exits 0. In Docker the `api` container runs them against `db` every time it starts and does nothing when they're already applied. With Node:
 
 ```bash
 npm run migration:run
-npm run migration:revert    # undoes the newest one; three times to undo all
+npm run migration:revert    # undoes the one applied last; three times to undo all
 ```
 
-The first revert removes `idempotency_keys`, so placing orders returns `501` until the next `migration:run`. TypeORM records what ran in a `migrations` table of the local database.
+A revert undoes the migration that ran last (TypeORM goes by the order they ran). On a database migrated by this runner that's an optional one; once `idempotency_keys` is reverted, placing orders returns `501` until the next `migration:run`. TypeORM records what ran in a `migrations` table of the local database.
 
 The runner only works against a local database: it refuses any `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `db`, or that overrides it with a `host` or `hostaddr` parameter, before it connects. `--allow-remote` lifts that check, on purpose, for a database that is yours. No migrations were run against the database provided by Cocos.
 

@@ -2,6 +2,9 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 export const MARKETDATA_INSTRUMENT_DATE_UNIQUE = 'marketdata_instrumentid_date_key';
 
+export const DUPLICATE_PAIRS_QUERY =
+  'SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1';
+
 export class DuplicateMarketDataError extends Error {
   readonly code = 'DUPLICATE_MARKET_DATA';
 
@@ -19,9 +22,7 @@ export class AddMarketDataInstrumentDateUnique1795737660000 implements Migration
 
   async up(queryRunner: QueryRunner): Promise<void> {
     // With a duplicate, ALTER TABLE would fail with a generic error: check first and say why.
-    const duplicates = (await queryRunner.query(
-      'SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1',
-    )) as unknown[];
+    const duplicates = (await queryRunner.query(DUPLICATE_PAIRS_QUERY)) as unknown[];
     if (duplicates.length > 0) {
       throw new DuplicateMarketDataError(duplicates.length);
     }

@@ -2,6 +2,7 @@ import type { DataSource as TypeOrmDataSource, QueryRunner } from 'typeorm';
 import { dataSource } from '../../src/data/data-source';
 import {
   AddMarketDataInstrumentDateUnique1795737660000,
+  DUPLICATE_PAIRS_QUERY,
   DuplicateMarketDataError,
   MARKETDATA_INSTRUMENT_DATE_UNIQUE,
 } from '../../src/data/migrations/1795737660000-AddMarketDataInstrumentDateUnique';
@@ -126,7 +127,7 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
     ['a host that only starts with db', 'postgresql://u:p@db.example.com:5432/cocos'],
     ['the compose host overridden by ?host=', 'postgresql://cocos:cocos@db:5432/cocos?host=example.com'],
   ])('refuses %s before creating any connection, without printing the host', async (_case, databaseUrl) => {
-    const createDataSource = jest.fn<TypeOrmDataSource, [string]>();
+    const createDataSource = jest.fn<TypeOrmDataSource, [string, unknown]>();
 
     const run = runMigrations('run', databaseUrl, { createDataSource });
 
@@ -150,8 +151,82 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
     };
     const createDataSource = jest.fn(() => fakeDataSource as unknown as TypeOrmDataSource);
 
-    await expect(runMigrations('run', databaseUrl, { allowRemote: true, createDataSource })).resolves.toEqual([]);
-    expect(createDataSource).toHaveBeenCalledWith(databaseUrl);
+    await expect(runMigrations('run', databaseUrl, { allowRemote: true, createDataSource })).resolves.toEqual({
+      applied: [],
+      optionalFailures: [],
+    });
+    expect(createDataSource).toHaveBeenCalledWith(databaseUrl, expect.any(Array));
     expect(fakeDataSource.destroy).toHaveBeenCalled();
+  });
+});
+
+describe('migration runner: the required migration first, optional ones never block it', () => {
+  const testDatabaseUrl = String(process.env.DATABASE_URL);
+
+  async function tableExists(name: string): Promise<boolean> {
+    const [{ found }] = await dataSource.query<{ found: boolean }[]>('SELECT to_regclass($1) IS NOT NULL AS found', [
+      name,
+    ]);
+    return found;
+  }
+
+  beforeEach(async () => {
+    // resetDatabase creates idempotency_keys for the API tests; here the runner has to create it.
+    await idempotencyMigration.down(queryRunner);
+  });
+
+  it('with a duplicated (instrumentid, date), idempotency_keys is still created and the UNIQUE is reported', async () => {
+    await dataSource.query(
+      `INSERT INTO marketdata (instrumentid, date, close, previousclose) VALUES ($1, '2023-07-14', 925.85, 921.80)`,
+      [PAMP],
+    );
+
+    const run = await runMigrations('run', testDatabaseUrl);
+
+    expect(run.applied).toEqual(['CreateIdempotencyKeys1795737720000', 'AddOrdersUserIdStatusIndex1795737600000']);
+    expect(run.optionalFailures).toEqual([
+      {
+        migration: 'AddMarketDataInstrumentDateUnique1795737660000',
+        reason: 'marketdata has 1 duplicated (instrumentid, date) pair(s): remove them before adding the UNIQUE',
+        fix: DUPLICATE_PAIRS_QUERY,
+      },
+    ]);
+    expect(await tableExists('idempotency_keys')).toBe(true);
+    expect(await uniqueExists()).toBe(false);
+  });
+
+  it('without duplicates, all three are applied', async () => {
+    const run = await runMigrations('run', testDatabaseUrl);
+
+    expect(run).toEqual({
+      applied: [
+        'CreateIdempotencyKeys1795737720000',
+        'AddOrdersUserIdStatusIndex1795737600000',
+        'AddMarketDataInstrumentDateUnique1795737660000',
+      ],
+      optionalFailures: [],
+    });
+    expect(await tableExists('idempotency_keys')).toBe(true);
+    expect(await indexExists()).toBe(true);
+    expect(await uniqueExists()).toBe(true);
+  });
+
+  it('a failing required migration still stops the run, before any optional one', async () => {
+    // idempotency_keys references orders: without it, the required migration can't be created.
+    await dataSource.query('DROP TABLE orders CASCADE');
+
+    await expect(runMigrations('run', testDatabaseUrl)).rejects.toThrow();
+    expect(await tableExists('idempotency_keys')).toBe(false);
+    expect(await uniqueExists()).toBe(false);
+  });
+
+  it('a revert undoes the migration that ran last, not the newest by name', async () => {
+    await runMigrations('run', testDatabaseUrl);
+
+    const reverted = await runMigrations('revert', testDatabaseUrl);
+
+    expect(reverted.applied).toEqual(['AddMarketDataInstrumentDateUnique1795737660000']);
+    expect(await uniqueExists()).toBe(false);
+    expect(await tableExists('idempotency_keys')).toBe(true);
   });
 });

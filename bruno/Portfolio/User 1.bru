@@ -1,0 +1,19 @@
+meta {
+  name: User 1
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/portfolio/1
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Total value, available cash and positions. On the seed, BMA is -10 with gain and totalReturnPct null.
+}

@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "Cocos challenge",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

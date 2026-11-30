@@ -1,0 +1,26 @@
+meta {
+  name: Cancel own NEW order
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders/5/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "userId": 1
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq CANCELLED
+}
+
+docs {
+  Order 5 on the seed: user 1's LIMIT BUY of 50 LOMA at 710.00. Cancelling releases its reserved cash. Sending it again still returns 200 with the order.
+}

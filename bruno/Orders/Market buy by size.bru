@@ -1,0 +1,34 @@
+meta {
+  name: Market buy by size
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{$randomUUID}}
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "MARKET",
+    "size": 10
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.status: eq FILLED
+}
+
+docs {
+  Buys 10 PAMP at the latest close. A new Idempotency-Key on every send: running it twice places two orders.
+}

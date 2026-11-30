@@ -1,0 +1,33 @@
+meta {
+  name: Replay (send twice)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: bruno-replay-001
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "MARKET",
+    "size": 1
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  A fixed key on purpose. The first send places the order; every later send returns that same order with the header Idempotent-Replayed: true, and buys nothing. The key expires after 24 hours.
+}

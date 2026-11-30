@@ -1,0 +1,19 @@
+meta {
+  name: Search all
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/instruments
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  An empty or missing q returns every stock (65 on the seed), never ARS.
+}

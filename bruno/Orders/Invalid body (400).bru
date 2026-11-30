@@ -1,0 +1,33 @@
+meta {
+  name: Invalid body (400)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{$randomUUID}}
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "LIMIT",
+    "size": 10
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  A LIMIT order without price. 400 with fields: [{ field: "price", ... }]. Nothing is stored.
+}

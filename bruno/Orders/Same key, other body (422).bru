@@ -1,0 +1,33 @@
+meta {
+  name: Same key, other body (422)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: bruno-replay-001
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "MARKET",
+    "size": 2
+  }
+}
+
+assert {
+  res.status: eq 422
+}
+
+docs {
+  Send "Replay (send twice)" first: this one reuses its key with size 2 instead of 1, so it's another request and gets 422. Nothing is stored.
+}

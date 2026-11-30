@@ -1,32 +1,14 @@
 # Cocos Challenge — Backend
 
-REST API for the Cocos Capital backend challenge. Work in progress.
+[![CI](https://github.com/mssegosende/cocos-challenge/actions/workflows/ci.yml/badge.svg)](https://github.com/mssegosende/cocos-challenge/actions/workflows/ci.yml)
 
-## Local infrastructure
+A REST API for the Cocos Capital backend challenge: place and cancel orders, search instruments and read a user's portfolio, on top of the provided Postgres schema and seed. Node.js 24 with Express 5, TypeScript, TypeORM, Zod and decimal.js; tested with Jest against a real Postgres.
 
-Requires Docker Desktop.
+The repo has the API (`src/`), its tests (`tests/`), the seed (`db/database.sql`), a Docker setup, a [Bruno](https://www.usebruno.com/) collection (`bruno/`) and the main design decisions ([docs/DECISIONS.md](docs/DECISIONS.md)).
 
-macOS / Linux (zsh or bash):
+## Quick start
 
-```bash
-cp pgadmin/servers.example.json pgadmin/servers.json
-docker compose up -d
-```
-
-Windows (PowerShell):
-
-```powershell
-Copy-Item pgadmin\servers.example.json pgadmin\servers.json
-docker compose up -d
-```
-
-`servers.json` works as copied: it registers the local test database in pgAdmin. Editing it is optional, only to also connect to the database provided by Cocos (set its host and username in the "Provided DB" entry).
-
-- API database: `localhost:5434` (user `cocos`, password `cocos`, database `cocos`), seeded with `db/database.sql`
-- Test database: `localhost:5433` (user `test`, password `test`, database `cocos_test`), seeded with `db/database.sql`
-- pgAdmin: http://localhost:5050 (`admin@local.dev` / `admin`)
-
-## Run with Docker (recommended)
+### With Docker (recommended)
 
 Requires Docker Desktop only: Node runs inside the image.
 
@@ -35,7 +17,6 @@ macOS / Linux (zsh or bash):
 ```bash
 docker compose up -d --build api
 docker compose ps api
-curl http://localhost:3000/api/health
 ```
 
 Windows (PowerShell):
@@ -43,22 +24,20 @@ Windows (PowerShell):
 ```powershell
 docker compose up -d --build api
 docker compose ps api
-curl.exe http://localhost:3000/api/health
 ```
 
-Once `docker compose ps api` shows `healthy`, the health check returns `{"status":"ok","db":"up"}`.
+The `api` service starts `db` (a local Postgres loaded with the seed), waits until it's healthy, applies the migrations and listens on `localhost:3000`. Once `docker compose ps api` shows `healthy`, run the smoke test below.
 
-The `api` service starts the `db` service first and waits until it's healthy. At startup it runs the migrations against `db`, the local database, and then listens on `localhost:3000`. The container applies all three migrations at startup, including the two optional ones. The container always uses `db`, whatever your `.env` says: its `DATABASE_URL` is written in `docker-compose.yml`. Stop `npm run dev` first if it's running, because both use port 3000.
+The container always uses the local `db`, whatever your `.env` says: its `DATABASE_URL` is written in `docker-compose.yml`. `docker compose stop api` lets the requests in flight finish before the container exits; `docker compose down` removes the containers.
 
-`docker compose stop api` lets the requests in flight finish before the container exits; `docker compose down` removes the containers.
+### With Node (development)
 
-## Run with Node (development)
-
-Requires Node.js `^20.19.0 || ^22.13.0 || >=24.11.0` and the local infrastructure running.
+Requires Node.js `^20.19.0 || ^22.13.0 || >=24.11.0` (`.nvmrc` has 24.22.3) and Docker for the database.
 
 macOS / Linux (zsh or bash):
 
 ```bash
+docker compose up -d db
 cp .env.example .env
 npm ci
 npm run migration:run
@@ -68,31 +47,85 @@ npm run dev
 Windows (PowerShell):
 
 ```powershell
+docker compose up -d db
 Copy-Item .env.example .env
 npm ci
 npm run migration:run
 npm run dev
 ```
 
-`npm run migration:run` creates the `idempotency_keys` table that placing orders needs (see [Migrations](#migrations)). Without it the API still starts, logs a warning, and answers `501` to new orders.
+`npm run migration:run` creates the `idempotency_keys` table that placing orders needs. Without it the API still starts, logs a warning and answers `501` to new orders. Stop the Docker `api` service first if it's running: both use port 3000.
 
-Check it from another terminal:
+### Against your own database
+
+The API works on the provided schema as is, except for one table: `POST /api/v1/orders` needs `idempotency_keys`, and without it answers `501` and stores nothing (everything else works). To use another Postgres, set its URL as `DATABASE_URL` in `.env` and run the migrations there with Node; the Docker `api` service always uses the local `db`. The runner refuses any non-local host unless you pass `--allow-remote`, so use it only for a database that is yours:
 
 ```bash
-curl http://localhost:3000/api/health        # macOS / Linux
+npm run migration:run -- --allow-remote
+```
+
+That applies the three migrations. `idempotency_keys` is the required one; the index on `orders (userid, status)` and the `UNIQUE (instrumentid, date)` on `marketdata` are optional, and the API behaves the same without them. The runner has no option to apply only the required one: its SQL is in `src/data/migrations/1795737720000-CreateIdempotencyKeys.ts` if you prefer to run just that.
+
+### Smoke test
+
+macOS / Linux:
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+Windows:
+
+```powershell
+curl.exe http://localhost:3000/api/health
+```
+
+Expected: `{"status":"ok","db":"up"}` (`503` with `{"status":"error","db":"down"}` if the database is unreachable). Then open http://localhost:3000/api/docs for the interactive docs.
+
+### Ports and services
+
+| Service | Address | What it is |
+|---|---|---|
+| `api` | http://localhost:3000 | The API (Docker); `npm run dev` uses the same port |
+| `db` | `localhost:5434` (user `cocos`, password `cocos`, database `cocos`) | The API's database, loaded with `db/database.sql` |
+| `postgres-test` | `localhost:5433` (user `test`, password `test`, database `cocos_test`) | The tests' database, reloaded before each test |
+| `pgadmin` | http://localhost:5050 (`admin@local.dev` / `admin`) | Optional: browse both databases |
+
+Every port listens on `127.0.0.1` only. These are local, throwaway credentials.
+
+To start pgAdmin too, copy its server list first (it works as copied):
+
+```bash
+cp pgadmin/servers.example.json pgadmin/servers.json        # macOS / Linux
+docker compose up -d
 ```
 
 ```powershell
-curl.exe http://localhost:3000/api/health    # Windows
+Copy-Item pgadmin\servers.example.json pgadmin\servers.json    # Windows
+docker compose up -d
 ```
 
-Expected: `{"status":"ok","db":"up"}`. If the database is unreachable, the endpoint returns `503` with `{"status":"error","db":"down"}`.
+To use the database provided by Cocos, or any other, see [Against your own database](#against-your-own-database).
 
-By default the API uses the local database. To use the database provided by Cocos instead, set its URL as `DATABASE_URL` in `.env`.
+## Endpoints
 
-## Place an order
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/api/health` | The API and its database are up |
+| `GET` | `/api/v1/instruments?q=` | Search stocks by ticker or name, with the latest price and daily return |
+| `GET` | `/api/v1/portfolio/{userId}` | Total value, available cash and positions |
+| `POST` | `/api/v1/orders` | Place a MARKET or LIMIT order (requires `Idempotency-Key`) |
+| `POST` | `/api/v1/orders/{id}/cancel` | Cancel one of the user's `NEW` orders |
 
-With the API running, buy 10 PAMP at the market price as user 1. Every order needs an `Idempotency-Key` header:
+Swagger UI at http://localhost:3000/api/docs is the source of truth: request and response schemas, every status, the headers and examples. The raw spec (OpenAPI 3.1) is at http://localhost:3000/api/docs/openapi.json; Postman and Insomnia can import that URL.
+
+The spec is generated from the same Zod schemas that validate the requests, so the docs can't drift from the validation. A test fails if a route has no operation in the spec or an operation has no route, and the tests check real responses against their documented schemas.
+
+## Try it
+
+All numbers below come from the fresh seed. Money and percentages travel as strings with 2 decimals.
+
+**Place an order.** Buy 10 PAMP at the market price as user 1:
 
 ```bash
 curl -i -X POST http://localhost:3000/api/v1/orders -H "Content-Type: application/json" -H "Idempotency-Key: order-pamp-001" -d '{"userId":1,"instrumentId":47,"side":"BUY","type":"MARKET","size":10}'        # macOS / Linux
@@ -102,78 +135,31 @@ curl -i -X POST http://localhost:3000/api/v1/orders -H "Content-Type: applicatio
 Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/v1/orders -Headers @{ 'Idempotency-Key' = 'order-pamp-001' } -ContentType 'application/json' -Body '{"userId":1,"instrumentId":47,"side":"BUY","type":"MARKET","size":10}'    # Windows
 ```
 
-On the fresh seed it returns `201` (the `datetime` is the moment you send it):
+`201` (the `datetime` is the moment you send it):
 
 ```json
-{ "id": 12, "instrumentId": 47, "side": "BUY", "type": "MARKET", "size": 10, "price": "925.85", "status": "FILLED", "datetime": "2026-11-27T18:30:00.000Z" }
+{ "id": 12, "instrumentId": 47, "side": "BUY", "type": "MARKET", "size": 10, "price": "925.85", "status": "FILLED", "datetime": "2026-11-30T00:19:13.346Z" }
 ```
 
-Running the same command again returns the same order, without buying again, plus the header `Idempotent-Replayed: true`. The same key with another body returns `422`; a request without the header, or with it twice, returns `400`. Use a new key (a UUID, for example) for each new order; a key expires after 24 hours. A valid request is always stored and answered with `201`, even when the balance or the market rejects it: then `status` is `REJECTED` with a `reason`. If the user's orders are busy for more than 2 seconds, the API answers `503` with `Retry-After: 1`.
+Sending the same command again returns the same order with `Idempotent-Replayed: true`, and buys nothing.
 
-## Search instruments
-
-With the API running:
-
-```bash
-curl "http://localhost:3000/api/v1/instruments?q=banco"        # macOS / Linux
-```
-
-```powershell
-curl.exe "http://localhost:3000/api/v1/instruments?q=banco"    # Windows
-```
-
-On the fresh seed (trimmed to two of the four results):
+**Search.** `curl "http://localhost:3000/api/v1/instruments?q=banco"` (`curl.exe` on Windows) returns BBAR, BHIP, BMA and BPAT, for example:
 
 ```json
-[
-  { "id": 22, "ticker": "BBAR", "name": "Banco Frances", "lastPrice": "1038.10", "dailyReturnPct": "-0.87" },
-  { "id": 31, "ticker": "BMA", "name": "Banco Macro S.A.", "lastPrice": "1502.80", "dailyReturnPct": "-1.15" }
-]
+{ "id": 31, "ticker": "BMA", "name": "Banco Macro S.A.", "lastPrice": "1502.80", "dailyReturnPct": "-1.15" }
 ```
 
-The search is partial and case-insensitive, by ticker or name, and returns stocks only (never ARS), ordered by ticker. The text is matched literally: `%`, `_` and `\` aren't wildcards. An empty or missing `q` returns all 65 stocks, without pagination. Instruments without market data (PGR, IRCP) come with `lastPrice` and `dailyReturnPct` as `null`.
+The search is partial and case-insensitive, by ticker or name, stocks only (never ARS), ordered by ticker; `%`, `_` and `\` are matched literally. An empty `q` returns all 65 stocks. PGR and IRCP have no market data: `lastPrice` and `dailyReturnPct` are `null`.
 
-## Get a portfolio
+**Portfolio.** `curl http://localhost:3000/api/v1/portfolio/1` returns `"totalValue": "889756.00"` and `"availableCash": "627500.00"`, with three positions:
 
-With the API running:
+| Position | Quantity | Avg price | Last price | Value | Gain | Total return | Daily return |
+|---|---|---|---|---|---|---|---|
+| BMA | −10 | 1540.00 | 1502.80 | −15028.00 | `null` | `null` | −1.15 |
+| METR | 500 | 250.00 | 229.50 | 114750.00 | −10250.00 | −8.20 | −1.08 |
+| PAMP | 40 | 930.00 | 925.85 | 37034.00 | −166.00 | −0.45 | 0.44 |
 
-```bash
-curl http://localhost:3000/api/v1/portfolio/1        # macOS / Linux
-```
-
-```powershell
-curl.exe http://localhost:3000/api/v1/portfolio/1    # Windows
-```
-
-User 1 on the fresh seed (positions trimmed to one):
-
-```json
-{
-  "totalValue": "889756.00",
-  "availableCash": "627500.00",
-  "positions": [
-    {
-      "instrumentId": 31,
-      "ticker": "BMA",
-      "name": "Banco Macro S.A.",
-      "quantity": -10,
-      "availableQuantity": -10,
-      "avgPrice": "1540.00",
-      "lastPrice": "1502.80",
-      "marketValue": "-15028.00",
-      "gain": null,
-      "totalReturnPct": null,
-      "dailyReturnPct": "-1.15"
-    }
-  ]
-}
-```
-
-Money and percentages are strings with 2 decimals. The seed leaves user 1 with −10 BMA (bought 20, sold 30): the position is shown as it is, and its return is `null` rather than a made-up number.
-
-## Cancel an order
-
-With the API running, cancel user 1's LIMIT BUY of 50 LOMA (order 5 on the fresh seed):
+**Cancel.** Order 5 is user 1's LIMIT BUY of 50 LOMA at 710.00, waiting as `NEW`:
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/orders/5/cancel -H "Content-Type: application/json" -d '{"userId":1}'        # macOS / Linux
@@ -187,89 +173,173 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/v1/orders/5/cancel
 { "id": 5, "instrumentId": 45, "side": "BUY", "type": "LIMIT", "size": 50, "price": "710.00", "status": "CANCELLED", "datetime": "2023-07-12T15:14:20.000Z" }
 ```
 
-Only the owner's `NEW` orders can be cancelled, and cancelling releases what they reserved (user 1's available cash goes from 627,500.00 to 663,000.00). Repeating a cancel returns the order again with `200`; a `FILLED` or `REJECTED` order returns `409`, and an unknown order or another user's returns `404`. Cancelling shares the rate limit of placing orders: 20 requests per minute per IP.
+On the fresh seed, cancelling it releases its 35,500.00: user 1's available cash goes from 627,500.00 to 663,000.00.
 
-## API docs
+### Bruno collection
 
-With the API running, Swagger UI is at http://localhost:3000/api/docs, and the raw spec (OpenAPI 3.1) at http://localhost:3000/api/docs/openapi.json.
+Open the `bruno/` folder in the Bruno app and pick the `local` environment. It has one request per endpoint plus the error cases worth trying (400, 404, 409, 422), each with the status it expects. Order requests send a new `Idempotency-Key` each time; "Replay (send twice)" uses a fixed one on purpose. The collection creates and cancels orders, so reload the seed afterwards if you want the numbers above again (see [Reload the seed](#reload-the-seed)).
 
-The spec is generated from the same Zod schemas that validate the requests, so the docs can't drift from the validation. A test fails if a route has no operation in the spec, or an operation has no route, and the tests check real responses against their documented schemas.
+## Errors and idempotency
+
+- **An invalid request is a `400`, and nothing is stored.** The body says which fields failed: `{ "error": "Invalid request", "fields": [{ "field", "message" }] }`.
+- **A valid request that the balance or the market doesn't allow is stored as `REJECTED` and answered with `201`**, plus a `reason`: `INSUFFICIENT_CASH`, `INSUFFICIENT_SHARES`, `NO_MARKET_PRICE` or `ZERO_SHARES`.
+- **Unknown user, instrument or order: `404`.** Another user's order is a `404` too, so ids can't be probed.
+- **Every order needs an `Idempotency-Key`** (1 to 255 printable ASCII characters). The same key and request return the original order with `Idempotent-Replayed: true`; the same key with another request is a `422`. Keys expire after 24 hours. Without the `idempotency_keys` table, placing orders answers `501`.
+- **Cancelling** a `FILLED` or `REJECTED` order is a `409`; repeating a cancel returns the order again with `200`.
+- **Placing and cancelling share a rate limit** of 20 requests per minute per IP (`429`). If a user's orders are busy for more than 2 seconds, the API answers `503` with `Retry-After: 1`.
+
+## Architecture
+
+```
+  presentation/       Express routes, Zod schemas, controllers, error handler, request logging, API docs
+        │
+        ▼
+  domain/             use cases (PlaceOrder, CancelOrder, GetPortfolio, SearchInstruments),
+                      pure rules (balance, prices, returns, idempotency), ports (store interfaces)
+        ▲
+        │ implements the ports
+  infrastructure/     TypeORM stores: the SQL, the user lock, the timeouts, the idempotency table
+```
+
+The domain imports only itself, `decimal.js` and Node built-ins; a test fails if it imports TypeORM, Express or anything else.
+
+A `POST /api/v1/orders` goes through: request logging (request id) → `express.json` (10 kb) → rate limit → the controller (Idempotency-Key and the Zod schema; a failure is a `400`) → `PlaceOrder` (user and instrument, price, amount to shares) → the store's transaction (lock the user, look up the key, compute the balance, store the order and the key) → `201`.
+
+Where each rule lives:
+
+| Rule | Where |
+|---|---|
+| Balance from `FILLED` orders; `NEW` LIMIT orders reserve | `src/domain/balance.ts` |
+| Price, amount to shares, enough balance | `src/domain/order-rules.ts` |
+| `REJECTED` (stored) vs. `400` (not stored) | `src/domain/use-cases/place-order.ts`, `src/presentation/orders/place-order.schema.ts` |
+| One lock per user, timeouts | `src/infrastructure/typeorm-order-store.ts` |
+| Idempotency: request hash, expiry | `src/domain/idempotency.ts`, `src/domain/use-cases/place-order.ts` |
+| Cancel only the owner's `NEW` orders | `src/domain/use-cases/cancel-order.ts`, `src/infrastructure/typeorm-order-store.ts` |
+| Average price, returns, `null` for inconsistent positions | `src/domain/portfolio.ts`, `src/domain/returns.ts` |
+| Latest price | `src/infrastructure/latest-prices.ts` |
+| Stocks-only search, literal matching | `src/infrastructure/typeorm-instrument-store.ts` |
+
+## Business rules and assumptions
+
+The IDs are the ones the test names use.
+
+- **S-s1** Cash = `FILLED` orders of all four sides at each order's own price (CASH_IN +, CASH_OUT −, BUY −, SELL +). `NEW` only reserves; `REJECTED` and `CANCELLED` never count.
+- **S-s2** A LIMIT BUY in `NEW` reserves cash; a LIMIT SELL in `NEW` reserves shares. Available = total − reserved.
+- **S-s3** No balances table: `orders` is the only source of truth.
+- **S-s4** Average price = weighted average of `FILLED` buys; sells don't change it.
+- **O1 · S3** The API accepts BUY and SELL, MARKET and LIMIT. CASH_IN and CASH_OUT through the API are a `400` for now.
+- **O2 · O-s1 · O-s2** Exactly one of `size` or `amount`. Amount → shares: `floor(amount / price)`, at the latest close for MARKET and the limit price for LIMIT. Zero shares → `REJECTED`.
+- **O3 · O4** MARKET → `FILLED` at the latest close. LIMIT → `NEW` at the price sent. `price` is required for LIMIT and not allowed for MARKET.
+- **O5** A BUY without enough available cash, or a SELL without enough available shares → `REJECTED`.
+- **O-s3** A MARKET order on an instrument without market data → `REJECTED`.
+- **O-s4** BUY and SELL only on stocks (`ACCIONES`); on ARS (`MONEDA`) → `400`.
+- **O-s5** Two concurrent orders from the same user can't spend the same cash or shares.
+- **U-s1** Unknown user or instrument → `404`.
+- **O6** Only the owner's `NEW` orders can be cancelled; `FILLED` or `REJECTED` → `409`.
+- **P-s1 · P-s3** `totalReturnPct = (close / avgPrice − 1) × 100`; `dailyReturnPct = (close / previousclose − 1) × 100`.
+- **P-s2** Total value = full cash + the value of every position (reserved cash still counts).
+- **P-s4** Inconsistent seed positions are shown as they are, with `gain` and `totalReturnPct` as `null`, never 0.
+- **I-s1 · I-s2 · I-s3** ARS is worth 1. The search is partial and case-insensitive, by ticker or name, without ARS; an empty query returns everything.
+
+Assumptions: there is no authentication, so `userId` comes in the request; the market isn't simulated, so LIMIT orders stay `NEW` until they're cancelled.
+
+## Data findings
+
+What the seed showed, and what was done with each:
+
+- **User 1 holds −10 BMA** (bought 20, sold 30). Shown as is, with `gain` and `totalReturnPct` as `null` rather than a made-up number; the total value still adds up.
+- **PGR and IRCP have no market data.** They appear in the search with `null` prices; a MARKET order on them is `REJECTED` (`NO_MARKET_PRICE`), while a LIMIT order is accepted as `NEW`.
+- **The prices table has `date`, not `datetime`** as the statement says. The API maps `date`.
+- **BBAR's `previousclose` on 14/07 doesn't match its `close` on 13/07.** The daily return uses the `previousclose` column, as the statement says.
+- **Column names are lowercase** (`instrumentid`, `userid`, `previousclose`) and no column is `NOT NULL`. Every column is mapped by name, and every value is treated as possibly `null`.
+
+## Tests and CI
+
+Requires Docker and `npm ci`. The tests use only the test database: each one reloads `db/database.sql` into `cocos_test` (and creates `idempotency_keys`), and they refuse to run against any other database. They set their own `DATABASE_URL`, so `.env` is never used.
+
+macOS / Linux:
+
+```bash
+docker compose up -d postgres-test
+npm test
+```
+
+Windows:
+
+```powershell
+docker compose up -d postgres-test
+npm test
+```
+
+`npm run lint` and `npm run format:check` run ESLint (with types) and Prettier. Commits go through Husky: lint and format of the staged files, and a check that the message starts with `NN: `.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push: `npm ci --engine-strict` on the Node version in `.nvmrc`, lint, format check, build, the tests with a coverage threshold against a Postgres service container, `npm audit`, and a checksum-verified gitleaks scan over the whole history.
 
 ## Logs
 
-The API writes one JSON line per request to stdout:
-
-```bash
-docker compose logs -f api
-```
+The API writes one JSON line per request to stdout (`docker compose logs -f api`):
 
 ```json
-{"time":"2026-11-27T22:55:41.749Z","level":"info","msg":"request","requestId":"9f0e5706-f711-4a6d-827a-25292e08bfce","method":"POST","route":"/api/v1/orders","status":201,"durationMs":44}
+{"time":"2026-11-30T00:19:13.356Z","level":"info","msg":"request","requestId":"9f6dfda8-468c-4664-9de0-e96e4e81334b","method":"POST","route":"/api/v1/orders","status":201,"durationMs":24.4}
 ```
 
 - `route` is the route pattern (`/api/v1/portfolio/:userId`), never the URL, so ids and query strings stay out; it's `null` when no route matched.
 - Bodies, headers and credentials are never logged. Errors are logged only by their code (`"code":"42P01"`), with the same `requestId`.
-- Every response carries an `X-Request-Id` header. A client may send its own (1 to 64 letters, digits, `.`, `_` or `-`, sent once); otherwise the API generates a UUID.
-- If the client disconnects before the answer, the line has `"aborted": true`, and `status` is `null` when no headers had been sent yet (only then is there no real status).
-- A health check that answers `200` isn't logged: Docker calls it every 10 seconds. A failing or cut one is.
+- Every response carries `X-Request-Id`. A client may send its own (1 to 64 letters, digits, `.`, `_` or `-`, sent once); otherwise the API generates a UUID.
+- If the client disconnects before the answer, the line has `"aborted": true`, and `status` is `null` when no headers had been sent yet.
+- A health check that answers `200` isn't logged (Docker calls it every 10 seconds); a failing or cut one is.
 
 Startup, migrations and shutdown use the same format.
 
-## Run the tests
-
-Requires Docker Desktop and the dependencies installed (`npm ci`). The tests use only the test database.
-
-macOS / Linux (zsh or bash):
-
-```bash
-docker compose up -d postgres-test
-npm test
-```
-
-Windows (PowerShell):
-
-```powershell
-docker compose up -d postgres-test
-npm test
-```
-
-Each test reloads `db/database.sql` into the test database (`localhost:5433`, `cocos_test`) and creates `idempotency_keys`, so anything stored there is wiped. The connection is set in `tests/setup/test-env.ts`: the tests set `DATABASE_URL` themselves, so the value in `.env` is never used, and they refuse to run against any database other than `cocos_test`.
-
 ## Migrations
 
-Three additive, reversible and idempotent migrations, written by hand. One is required to place orders:
+Three hand-written migrations, all additive, reversible and idempotent:
 
-- The `idempotency_keys` table: one row per user and key, tied to the order it created, so a retried request never places a second order. Without it, `POST /api/v1/orders` answers `501` and stores nothing; everything else works.
+- **Required to place orders:** the `idempotency_keys` table, one row per user and key, tied to the order it created.
+- **Optional:** an index on `orders (userid, status)`, which every balance query uses; and `UNIQUE (instrumentid, date)` on `marketdata`, so the latest close is never ambiguous. Before adding it, the migration checks there are no duplicates and stops if there are.
 
-Two are optional:
-
-- An index on `orders (userid, status)`: every order reads the user's `FILLED` and `NEW` orders to compute the balance.
-- A `UNIQUE (instrumentid, date)` constraint on `marketdata`: one price per instrument and day, so the latest close is never ambiguous.
-
-Every test runs on the schema as provided plus `idempotency_keys`; the two optional migrations only run in tests/migrations. The runner refuses any `DATABASE_URL` whose host isn't `localhost` or `127.0.0.1`, or that overrides it with a `host` or `hostaddr` parameter, before connecting. To place orders against the database provided by Cocos, idempotency needs the `idempotency_keys` table there: run `npm run migration:run -- --allow-remote` against it only if it's yours. No migrations were run against the database provided by Cocos.
-
-In Docker they apply on their own: the `api` container runs all three against `db` every time it starts, and does nothing when they're already applied. Outside Docker, they use the `DATABASE_URL` in `.env` (the local `db` service by default). Before adding the `UNIQUE`, this query must return 0 rows; the migration checks it too and stops if it doesn't:
-
-```sql
-SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;
-```
-
-macOS / Linux (zsh or bash):
+In Docker the `api` container applies all three to `db` every time it starts and does nothing when they're already applied. With Node:
 
 ```bash
-docker compose exec db psql -U cocos -d cocos -c "SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;"
 npm run migration:run
-npm run migration:revert    # reverts the last one; run it three times to revert all
+npm run migration:revert    # undoes the newest one; three times to undo all
 ```
 
-Windows (PowerShell):
+The first revert removes `idempotency_keys`, so placing orders returns `501` until the next `migration:run`. TypeORM records what ran in a `migrations` table of the local database.
 
-```powershell
-docker compose exec db psql -U cocos -d cocos -c "SELECT instrumentid, date, count(*) FROM marketdata GROUP BY 1, 2 HAVING count(*) > 1;"
-npm run migration:run
-npm run migration:revert    # reverts the last one; run it three times to revert all
+The runner only works against a local database: it refuses any `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `db`, or that overrides it with a `host` or `hostaddr` parameter, before it connects. `--allow-remote` lifts that check, on purpose, for a database that is yours. No migrations were run against the database provided by Cocos.
+
+## Reload the seed
+
+To get the local database back to the seed (and the numbers above), remove the `db` container with its data and start it again; then restart `api` so it applies the migrations:
+
+```bash
+docker compose rm -sfv db
+docker compose up -d db
+docker compose restart api
 ```
 
-Each revert undoes the newest migration. The first one removes `idempotency_keys`, so placing orders returns `501` until you run `npm run migration:run` again.
+The same commands work in PowerShell. This only touches the local `db`, never `postgres-test` or pgAdmin.
 
-TypeORM records what ran in a `migrations` table, created in the local database the first time.
+## Known limits
+
+- **No authentication, on purpose.** `userId` comes in the request; in production it would come from a token (for example a JWT), and a user could only act on their own orders.
+- **LIMIT orders stay `NEW`.** The statement doesn't ask to simulate the market, so nothing fills them; they only change when they're cancelled.
+- **Migrations only on a local database, or one that is yours** (`--allow-remote`). Placing orders against another database needs its `idempotency_keys` table.
+- **Balances are computed from the full order history.** Every order (inside the user's lock) and every portfolio read loads all the user's `FILLED` and `NEW` orders and sums them. That's instant on the seed, but it grows with each user's history.
+
+## Future improvements
+
+- Authentication (JWT), with the user taken from the token instead of the request.
+- Grafana + Loki + Promtail to search the JSON logs by request id.
+- Cleanup of expired idempotency keys (today a key older than 24 hours is taken over by the next order that uses it).
+- Balances at scale: aggregate them in SQL instead of loading every order; or keep a balance snapshot per user and add only the orders after its cutoff; or keep materialized balances updated in the same transaction as each order, with a periodic reconciliation against the orders. The balance logic is pure domain code, so a snapshot only changes what the store loads.
+- A front end to place orders and follow the portfolio.
+
+## How I worked with AI
+
+Built with Claude Code under a written method: one commit at a time, each one proposed, reviewed and approved before any code was written, verified with real output (build, tests, deliberate breaks), and staged and committed by hand. Some cases where review corrected the AI:
+
+- **A CI-only deadlock.** The test passed 30 times out of 30 locally. Review required reproducing it before any fix (30 out of 30 with a temporary delay), fixing it by waiting for an observable event instead of a sleep, and asserting that the spy actually caught the call: the proposed fix didn't check it, so it could have waited for nothing and still passed.
+- **A false `200`.** The log line of a cut request was supposed to say it was aborted. Review asked whether that was really implemented and tested; the test showed the line said `status: 200`, a default that was never sent. It's now `null` when no headers went out.
+- **An unverified claim in a comment.** A comment justified a CSP change with a browser bug nobody had checked. Review had it rewritten with a reason that holds on its own.

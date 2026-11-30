@@ -1,0 +1,35 @@
+meta {
+  name: Limit buy by amount
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{$randomUUID}}
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "LIMIT",
+    "amount": "1000.00",
+    "price": "900.00"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.status: eq NEW
+}
+
+docs {
+  floor(1000.00 / 900.00) = 1 share. A LIMIT order waits as NEW and reserves its cash.
+}

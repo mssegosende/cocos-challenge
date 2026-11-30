@@ -1,0 +1,29 @@
+meta {
+  name: Missing key (400)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "userId": 1,
+    "instrumentId": 47,
+    "side": "BUY",
+    "type": "MARKET",
+    "size": 10
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  Every order needs an Idempotency-Key header. Without it: 400, with the header named in fields. Nothing is stored.
+}

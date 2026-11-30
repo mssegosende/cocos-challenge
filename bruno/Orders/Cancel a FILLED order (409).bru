@@ -1,0 +1,25 @@
+meta {
+  name: Cancel a FILLED order (409)
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders/1/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "userId": 1
+  }
+}
+
+assert {
+  res.status: eq 409
+}
+
+docs {
+  Order 1 on the seed is user 1's FILLED cash-in. Only NEW orders can be cancelled.
+}

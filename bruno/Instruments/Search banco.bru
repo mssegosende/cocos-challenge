@@ -1,0 +1,19 @@
+meta {
+  name: Search banco
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/instruments?q=banco
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Partial, case-insensitive search by ticker or name; stocks only.
+}

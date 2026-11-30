@@ -1,0 +1,19 @@
+meta {
+  name: Invalid user id (400)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/portfolio/abc
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  userId is a positive integer.
+}

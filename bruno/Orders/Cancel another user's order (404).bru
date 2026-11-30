@@ -1,0 +1,25 @@
+meta {
+  name: Cancel another user's order (404)
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/v1/orders/7/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "userId": 2
+  }
+}
+
+assert {
+  res.status: eq 404
+}
+
+docs {
+  Order 7 is user 1's. For user 2 it doesn't exist: 404, the same as an unknown id, so ids can't be probed. The order stays NEW.
+}

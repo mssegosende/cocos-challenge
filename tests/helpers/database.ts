@@ -6,6 +6,7 @@ import { CreateBalanceSnapshots1795737780000 } from '../../src/data/migrations/1
 import { balanceSnapshotsInTests } from './server';
 
 const TEST_DATABASE_NAME = 'cocos_test';
+const LOCAL_TEST_HOSTS = new Set(['localhost', '127.0.0.1']);
 const seedSql = readFileSync(path.join(__dirname, '..', '..', 'db', 'database.sql'), 'utf8');
 
 // DROP, not TRUNCATE: the seed recreates the tables and the ids restart, so tests can expect id 12.
@@ -13,6 +14,12 @@ const seedSql = readFileSync(path.join(__dirname, '..', '..', 'db', 'database.sq
 // tests create it, and what it records would change what the next run applies. The snapshot tables are dropped and
 // not recreated: CASCADE would only drop their foreign keys, leaving rows of the previous test.
 export async function resetDatabase(dataSource: DataSource): Promise<void> {
+  // The database name alone isn't enough: a remote database could also be called cocos_test.
+  const url = new URL(String((dataSource.options as { url?: string }).url));
+  const hostOverridden = url.searchParams.has('host') || url.searchParams.has('hostaddr');
+  if (!LOCAL_TEST_HOSTS.has(url.hostname) || hostOverridden) {
+    throw new Error('Refusing to reset a database that is not on localhost: tests only run against the local one');
+  }
   const [{ name }] = await dataSource.query('SELECT current_database() AS name');
   if (name !== TEST_DATABASE_NAME) {
     throw new Error(`Refusing to reset "${name}": tests only run against ${TEST_DATABASE_NAME}`);

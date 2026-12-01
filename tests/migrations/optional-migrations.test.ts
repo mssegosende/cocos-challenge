@@ -137,6 +137,16 @@ describe('migration runner: local databases only, unless --allow-remote', () => 
     expect(createDataSource).not.toHaveBeenCalled();
   });
 
+  it('refuses a revert against a non-local host too, before creating any connection', async () => {
+    const createDataSource = jest.fn<TypeOrmDataSource, [string, unknown]>();
+
+    // .invalid is reserved and never resolves (RFC 6761): even a missing check couldn't reach a real database.
+    const revert = runMigrations('revert', 'postgresql://user:pass@db.invalid:5432/cocos', { createDataSource });
+
+    await expect(revert).rejects.toThrow(NonLocalDatabaseError);
+    expect(createDataSource).not.toHaveBeenCalled();
+  });
+
   it('accepts localhost, 127.0.0.1 and db (the compose service)', () => {
     expect(() => assertLocalDatabase('postgresql://cocos:cocos@localhost:5434/cocos')).not.toThrow();
     expect(() => assertLocalDatabase('postgresql://test:test@127.0.0.1:5433/cocos_test')).not.toThrow();

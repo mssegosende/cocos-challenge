@@ -154,6 +154,27 @@ Why: a hijacked release is usually caught within days, and none of those scripts
 Discarded: always the latest version; approving the scripts.
 Test: `npm audit` in CI; `npm ci` runs no install script.
 
+**Logs in Grafana through Alloy and Loki, opt-in.**
+Chosen: Grafana Alloy, Loki and Grafana, plus a Docker socket proxy, behind a compose profile (`observability`), so a plain `docker compose up` neither pulls nor starts them. Every image is pinned by version and digest and is at least 7 days old; ports are on `127.0.0.1` only, and Grafana is on 3002 because 3001 is kept for the front end. Grafana is provisioned from files with the Loki datasource and one dashboard: requests by status and by route, p95 `durationMs`, and the log lines filtered by request id. Alloy adds a single label (`service="api"`), and the JSON fields are parsed at query time. Usage reporting is off in all three.
+Why: a request can be followed by its id without reading container logs by hand, and a reviewer gets the API alone unless they ask for more. Promtail reached end of life on March 2, 2026 ([Grafana's migration guide](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/)), and Alloy replaces it. One label keeps routes and request ids from becoming streams of their own.
+Discarded: Promtail, no longer maintained; the API pushing its logs to Loki, which adds a dependency and ties the API to Loki.
+Pending: Grafana 13.3.2 and Loki 3.7.11 are security releases, but under 7 days old when this was written; they go in a later bump.
+Test: by hand. A plain `up` starts none of the four. A request with a known `X-Request-Id` shows up in Loki and, through Grafana as anonymous, in the dashboard's datasource; a `404` with no route shows up; a health check that answers `200`, including Docker's every 10 seconds, doesn't. After recreating the `api` container, its logs keep arriving.
+
+**No credentials for Grafana.**
+Chosen: anonymous access as Viewer, the login form hidden and basic auth off.
+Why: nothing to commit and nothing to type. Hiding the form isn't enough: the HTTP API would still take the default `admin:admin` through basic auth.
+Discarded: a committed admin password, even a throwaway one; an admin password in `.env`, one more step for a read-only dashboard.
+Test: by hand. An anonymous request to save a dashboard gets `403`; `admin:admin` on an admin endpoint gets `403` (the credentials are ignored and the request is the anonymous Viewer). With basic auth turned back on, the same request gets `200`.
+
+**Alloy reaches Docker through a socket proxy, never the socket.**
+Chosen: `linuxserver/socket-proxy` mounts the socket read-only, publishes no port, and shares an internal network with Alloy alone. It answers `GET` on containers (list, inspect) and their logs; everything else is refused: `POST`, `exec`, `attach`, `archive`, images, networks, events, ping and version. Alloy reads the `api` container by name (`<project>-api-1`), which the Docker API takes in place of an id, because Alloy's container discovery also lists networks.
+Why: whoever holds the Docker socket controls the machine, for example by starting a privileged container that mounts the host's disk. `:ro` on the socket doesn't change that: it only keeps the file from being replaced. Through the proxy, Alloy can read but not act. Reading still matters, though: inspect still shows other containers' environment variables, other projects' included. That's much less than root, but not nothing.
+The image's rules let `GET /containers/<id>/attach/ws` through: a `GET` that opens a websocket able to write to a container's stdin. The image has no switch for it, so `observability/docker-proxy/haproxy.cfg` is the image's own template with one rule added that denies `attach`. Its header names the image, the upstream commit it matches, the license and what changed, and it has to be copied again when the image is bumped. That file is GPL-3.0, like the image it comes from, with its `LICENSE` next to it. It's a config file the proxy reads, not code linked into the API, and the only GPL-3.0 file in the repo.
+Limits: scaling or renaming the `api` service stops the collection, because Alloy reads it by name. Container stats (CPU, memory, network usage) also stay readable through the proxy.
+Discarded: the raw socket, even read-only; opening the networks endpoint for container discovery, the one thing it needed; reading the log files under `/var/lib/docker/containers`, which on Docker Desktop live inside its virtual machine; Docker's `loki` logging driver, a plugin installed by hand on every machine; `tecnativa/docker-socket-proxy`, whose newest version-pinned tag was from July.
+Test: by hand, from a one-off container of the API's own image on the proxy's network: list, inspect and logs get `200`; `attach/ws` (also with a version prefix or URL-encoded) and `POST` `attach`, create, `exec` and `stop` get `403`, as do `archive`, images, networks, `_ping`, `version`, `info` and events. The `api` container can't resolve the proxy's name.
+
 ## Lock vs. idempotency
 
 They protect against different things, and the API needs both.
@@ -180,5 +201,9 @@ They protect against different things, and the API needs both.
 **A secret scanner that scanned nothing.** `gitleaks-action` only scans the commits of a push, skipping merges and following the first parent; with `merge --no-ff`, that's none of the merged work. Caught by reading the action's source; CI runs the gitleaks CLI over the whole history instead.
 
 **An optional migration blocked the required one.** The runner applied the three migrations in timestamp order, and the optional `UNIQUE` ran before `idempotency_keys`. With a duplicated `(instrumentid, date)` in `marketdata`, the `UNIQUE` failed, the runner stopped, and `idempotency_keys` was never created: placing orders answered `501`, and in Docker the API didn't even start. Caught by a review question about running against another database, and proven against the test database with a duplicated row before changing anything. The runner now applies the required migration first and each optional one on its own.
+
+**A `GET` that could type into a container.** The proxy's rules allowed `GET` on containers, and `attach/ws` is a `GET`: it opened a websocket (`101`) that can write to a container's stdin. Caught by probing the endpoints the switch leaves open, not only the ones it was meant for; the proxy now gets its own template with one rule that denies `attach`.
+
+**Container discovery needed the networks.** With the networks endpoint closed, Alloy's container discovery failed with `403` every 5 seconds, because it also lists networks. Caught in Alloy's own logs before any request was checked; Alloy now reads the `api` container by name and lists nothing.
 
 **A clean package with a vulnerable tree.** The Bruno CLI had no advisories of its own, but `npm audit` of its dependency tree found 8 high (axios, a faker helper, form-data, js-yaml). It was never run; the collection is checked request by request instead.

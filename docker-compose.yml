@@ -62,3 +62,88 @@ services:
       - ./pgadmin/servers.json:/pgadmin4/servers.json
     depends_on:
       - postgres-test
+
+  # Opt-in (docker compose --profile observability up -d): a plain up neither pulls nor starts these four.
+  docker-proxy:
+    image: linuxserver/socket-proxy:3.4.8-r0-ls107@sha256:6beb1743581ec3b2ed1a2bafd617e8c7a1d7ae2fe835293e333327618fc2b925
+    profiles: [observability]
+    # Alloy only inspects the api container and reads its logs; CONTAINERS can't open that without also opening the
+    # list. Every other endpoint is off by the image's defaults except events, ping and version, turned off here;
+    # POST stays off explicitly.
+    environment:
+      CONTAINERS: '1'
+      ALLOW_LOGS: '1'
+      POST: '0'
+      EVENTS: '0'
+      PING: '0'
+      VERSION: '0'
+      LIBPOD_PING: '0'
+      LIBPOD_VERSION: '0'
+    # :ro only keeps the socket file from being replaced; it doesn't limit the API calls. The proxy's rules do.
+    # The template is the image's own plus one rule against attach; resync it when the image changes.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./observability/docker-proxy/haproxy.cfg:/templates/haproxy.cfg:ro
+    read_only: true
+    tmpfs:
+      - /run
+    networks:
+      - docker-api
+
+  alloy:
+    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    profiles: [observability]
+    command: ['run', '--disable-reporting', '--storage.path=/var/lib/alloy/data', '/etc/alloy/config.alloy']
+    environment:
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+    networks:
+      - docker-api
+      - logs
+    depends_on:
+      - docker-proxy
+      - loki
+
+  loki:
+    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    profiles: [observability]
+    # The image's own single-node config; no volume, so the logs go away with the container.
+    command: ['-config.file=/etc/loki/local-config.yaml', '-reporting.enabled=false']
+    ports:
+      - '127.0.0.1:3100:3100'
+    networks:
+      - logs
+
+  grafana:
+    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    profiles: [observability]
+    # No credentials in the repo: anonymous Viewer only. Hiding the login form doesn't stop the HTTP API from taking
+    # the default admin's basic auth, so basic auth is off too.
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_AUTH_BASIC_ENABLED: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/api-requests.json
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+    # Only these two folders: mounting all of provisioning would hide the image's plugins and alerting folders.
+    volumes:
+      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+    # 3000 is the API and 3001 is kept for the front end.
+    ports:
+      - '127.0.0.1:3002:3000'
+    networks:
+      - logs
+    depends_on:
+      - loki
+
+networks:
+  # Only the proxy and Alloy are on it, and internal means no route out: nothing else can reach the Docker API.
+  docker-api:
+    internal: true
+  logs: {}

@@ -1,0 +1,17 @@
+// Through the proxy, never the Docker socket itself: the proxy answers only GET on /containers and their logs.
+loki.source.docker "api" {
+  host       = "tcp://docker-proxy:2375"
+  // The api container by its compose name, which the Docker API takes in place of an id. Not discovered:
+  // discovery.docker also lists the networks, and the proxy refuses that.
+  targets    = [{ "__meta_docker_container_id" = sys.env("COMPOSE_PROJECT") + "-api-1" }]
+  // One label only: the JSON fields are read at query time with | json, so a route or a request id never becomes
+  // a stream of its own.
+  labels     = { service = "api" }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -28,7 +28,7 @@ export function createLogger({ write, silent = false }: LoggerOptions): Logger {
 }
 
 // Read straight from process.env, not through envs.ts: envs.ts logs its own errors with this logger.
-// One JSON line per entry on stdout, which is what Docker (and later Promtail) collects.
+// One JSON line per entry on stdout, which is what Docker keeps and Alloy (observability profile) sends to Loki.
 export const logger = createLogger({
   write: (line) => process.stdout.write(`${line}\n`),
   silent: process.env.LOG_LEVEL === 'silent',

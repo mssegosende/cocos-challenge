@@ -90,6 +90,8 @@ Expected: `{"status":"ok","db":"up"}` (`503` with `{"status":"error","db":"down"
 | `db` | `localhost:5434` (user `cocos`, password `cocos`, database `cocos`) | The API's database, loaded with `db/database.sql` |
 | `postgres-test` | `localhost:5433` (user `test`, password `test`, database `cocos_test`) | The tests' database, reloaded before each test |
 | `pgadmin` | http://localhost:5050 (`admin@local.dev` / `admin`) | Optional: browse both databases |
+| `grafana` | http://localhost:3002 (anonymous viewer, no login) | Optional, `observability` profile: dashboard over the API's logs ([Observability](#observability-optional)) |
+| `loki` | http://localhost:3100 | Optional, `observability` profile: stores the API's logs; Grafana reads it |
 
 Every port listens on `127.0.0.1` only. These are local, throwaway credentials.
 
@@ -289,7 +291,55 @@ The API writes one JSON line per request to stdout (`docker compose logs -f api`
 - If the client disconnects before the answer, the line has `"aborted": true`, and `status` is `null` when no headers had been sent yet.
 - A health check that answers `200` isn't logged (Docker calls it every 10 seconds); a failing or cut one is.
 
-Startup, migrations and shutdown use the same format.
+Startup, migrations and shutdown use the same format. To search them in Grafana, see [Observability](#observability-optional).
+
+## Observability (optional)
+
+Grafana shows the `api` container's JSON logs. Its four services start only with the `observability` profile, so a plain `docker compose up` neither pulls nor starts them. The same command works on macOS, Linux and Windows:
+
+```bash
+docker compose --profile observability up -d
+```
+
+Then open http://localhost:3002. It opens as an anonymous viewer, with no login, on the **API requests** dashboard (last 15 minutes, refreshed every 10 seconds):
+
+- **Requests by status** and **Requests by route**: requests per interval, from the `status` and `route` fields; a request that matched no route shows as `no route`.
+- **p95 duration by route**: the 95th percentile of `durationMs`.
+- **Log lines**: the raw lines. Type an id in **Request id** to see only that request, and any error logged with it.
+
+![The API requests dashboard in Grafana](docs/grafana-dashboard.png)
+*Requests by status and by route, p95 duration by route, and the log lines, filtered by request id when one is typed.*
+
+Send a request with your own id to find it:
+
+```bash
+curl -H "X-Request-Id: my-test-1" "http://localhost:3000/api/v1/instruments?q=pamp"        # macOS / Linux
+```
+
+```powershell
+curl.exe -H "X-Request-Id: my-test-1" "http://localhost:3000/api/v1/instruments?q=pamp"    # Windows
+```
+
+A health check that answers `200` isn't logged, so it never shows up. Loki keeps no volume: the logs go away with its container.
+
+How it's wired: [Grafana Alloy](https://grafana.com/docs/alloy/latest/) reads the `api` container's output and sends it to Loki, and Grafana reads Loki. Promtail, the older collector, reached end of life on March 2, 2026, according to [Grafana's migration guide](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/).
+
+- **Alloy never touches the Docker socket.** It goes through a socket proxy that only answers `GET` on containers and their logs, on a network nothing else is on; the proxy publishes no port.
+- **No credentials:** Grafana has no login, and basic auth is off, so the default admin can't be used through its HTTP API either.
+- **Images:** every image is pinned by version and digest and has arm64 builds.
+- **No telemetry:** usage reporting is off in Grafana, Loki and Alloy.
+
+**License:** `observability/docker-proxy/haproxy.cfg` is the proxy image's own rules file with one rule added. It's GPL-3.0, like the image it comes from, and its [LICENSE](observability/docker-proxy/LICENSE) is next to it. It's a config file the proxy reads, not code linked into the API, and it's the only GPL-3.0 file in the repo.
+
+**Limits:**
+- Alloy reads the `api` container by its name (`<project>-api-1`), so scaling or renaming the service stops the collection.
+- The proxy still lets anyone on its network read container stats (CPU, memory, network usage) and inspect containers, including other projects' environment variables.
+
+To stop only these four (the API and the databases keep running):
+
+```bash
+docker compose --profile observability stop alloy docker-proxy loki grafana
+```
 
 ## Migrations
 
@@ -331,7 +381,6 @@ The same commands work in PowerShell. This only touches the local `db`, never `p
 ## Future improvements
 
 - Authentication (JWT), with the user taken from the token instead of the request.
-- Grafana + Loki + Promtail to search the JSON logs by request id.
 - Cleanup of expired idempotency keys (today a key older than 24 hours is taken over by the next order that uses it).
 - Balances at scale: aggregate them in SQL instead of loading every order; or keep a balance snapshot per user and add only the orders after its cutoff; or keep materialized balances updated in the same transaction as each order, with a periodic reconciliation against the orders. The balance logic is pure domain code, so a snapshot only changes what the store loads.
 - A front end to place orders and follow the portfolio.
@@ -343,3 +392,4 @@ Built with Claude Code under a written method: one commit at a time, each one pr
 - **A CI-only deadlock.** The test passed 30 times out of 30 locally. Review required reproducing it before any fix (30 out of 30 with a temporary delay), fixing it by waiting for an observable event instead of a sleep, and asserting that the spy actually caught the call: the proposed fix didn't check it, so it could have waited for nothing and still passed.
 - **A false `200`.** The log line of a cut request was supposed to say it was aborted. Review asked whether that was really implemented and tested; the test showed the line said `status: 200`, a default that was never sent. It's now `null` when no headers went out.
 - **An unverified claim in a comment.** A comment justified a CSP change with a browser bug nobody had checked. Review had it rewritten with a reason that holds on its own.
+- **The Docker socket and Grafana's default admin.** The first Grafana proposal mounted the Docker socket read-only, while noting that `:ro` doesn't limit what can be done through it, and only hid Grafana's login form. Review asked for a socket proxy instead, and pointed out that a hidden form still leaves basic auth open with `admin:admin`. Alloy now goes through the proxy and basic auth is off; turning it back on lets `admin:admin` in, which proves that setting is what keeps it out.

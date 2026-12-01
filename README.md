@@ -108,7 +108,7 @@ Expected: `{"status":"ok","db":"up"}` (`503` with `{"status":"error","db":"down"
 | `grafana` | http://localhost:3002 (anonymous viewer, no login) | Optional, `observability` profile: dashboard over the API's logs ([Observability](#observability-optional)) |
 | `loki` | `localhost:3100` | Optional, `observability` profile: stores the API's logs. It has no UI: Grafana reads it |
 
-Every port listens on `127.0.0.1` only. These are local, throwaway credentials.
+Every port listens on `127.0.0.1` only. These are local, throwaway credentials. If a port is already in use, stop what uses it, or change the host side of that mapping in `docker-compose.yml` (the port right after `127.0.0.1:`, for example `127.0.0.1:5435:5432` for `db`).
 
 To start pgAdmin too, copy its server list first (it works as copied):
 
@@ -321,10 +321,10 @@ Startup, migrations and shutdown use the same format. To search them in Grafana,
 
 ## Observability (optional)
 
-Grafana shows the `api` container's JSON logs. Its four services start only with the `observability` profile, so a plain `docker compose up` neither pulls nor starts them. The same command works on macOS, Linux and Windows:
+Grafana shows the `api` container's JSON logs. Its four services start only with the `observability` profile, so a plain `docker compose up` neither pulls nor starts them. This starts those four and nothing else (not pgAdmin or the tests' database), with `api` running as in the [quick start](#with-docker-recommended). The same command works on macOS, Linux and Windows:
 
 ```bash
-docker compose --profile observability up -d
+docker compose --profile observability up -d docker-proxy alloy loki grafana
 ```
 
 Then open http://localhost:3002. It opens as an anonymous viewer, with no login, on the **API requests** dashboard (last 15 minutes, refreshed every 10 seconds):

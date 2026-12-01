@@ -2,8 +2,8 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { portfolioResponseSchema } from '../../src/presentation/portfolio/portfolio-response.schema';
-import { createServer } from '../../src/presentation/server';
 import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
+import { createApiServer } from '../helpers/server';
 import { resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 import { PAMP } from '../fixtures/seed';
@@ -20,7 +20,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource, { idempotencyTableExists: true });
+  server = createApiServer(dataSource, { idempotencyTableExists: true });
 });
 
 function getPortfolio(userId: string | number) {

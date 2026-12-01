@@ -31,10 +31,32 @@ afterEach(() => {
 });
 
 describe('config without a .env file', () => {
-  it('loads PORT and DATABASE_URL from the environment', async () => {
+  it('loads PORT and DATABASE_URL from the environment, with the balance snapshot off by default', async () => {
+    delete process.env.BALANCE_SNAPSHOT;
+
     const envs = await loadEnvsFromAFolderWithoutDotEnv();
 
-    expect(envs).toEqual({ PORT: Number(originalEnv.PORT), DATABASE_URL: originalEnv.DATABASE_URL });
+    expect(envs).toEqual({
+      PORT: Number(originalEnv.PORT),
+      DATABASE_URL: originalEnv.DATABASE_URL,
+      BALANCE_SNAPSHOT: 'disabled',
+    });
+  });
+
+  it('BALANCE_SNAPSHOT=enabled turns it on', async () => {
+    process.env.BALANCE_SNAPSHOT = 'enabled';
+
+    expect((await loadEnvsFromAFolderWithoutDotEnv()).BALANCE_SNAPSHOT).toBe('enabled');
+  });
+
+  it('any other BALANCE_SNAPSHOT value stops the start, instead of guessing', async () => {
+    process.env.BALANCE_SNAPSHOT = 'true';
+    const exit = jest.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+
+    await expect(loadEnvsFromAFolderWithoutDotEnv()).rejects.toThrow('process.exit');
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('exits with 1 and names the missing variable, without logging any value', async () => {

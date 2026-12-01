@@ -1,5 +1,5 @@
 import type Decimal from 'decimal.js';
-import type { LedgerOrder } from '../balance';
+import type { Ledger } from '../balance';
 import type { NewOrder, Order, StoredOrder } from '../order';
 
 export interface InstrumentSummary {
@@ -17,7 +17,7 @@ export interface IdempotencyEntry {
 }
 
 export interface LockedOrders {
-  listLedgerOrders(): Promise<LedgerOrder[]>;
+  loadLedger(): Promise<Ledger>;
   save(order: NewOrder): Promise<Order>;
   findIdempotencyEntry(key: string): Promise<IdempotencyEntry | null>;
   findOrder(orderId: number): Promise<StoredOrder | null>;

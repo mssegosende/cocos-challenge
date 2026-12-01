@@ -64,7 +64,7 @@ The API works on the provided schema as is, except for one table: `POST /api/v1/
 npm run migration:run -- --allow-remote
 ```
 
-The runner applies the required migration, `idempotency_keys`, first, and then the two optional ones: the index on `orders (userid, status)` and the `UNIQUE (instrumentid, date)` on `marketdata`, which the API doesn't need. An optional migration that fails doesn't block the required one: for example, if `marketdata` has duplicated `(instrumentid, date)` rows, the `UNIQUE` is skipped with a warning that includes the query to find them, the runner still exits 0, and placing orders works.
+The runner applies the required migration, `idempotency_keys`, first, and then the three optional ones, which the API doesn't need: the index on `orders (userid, status)`, the `UNIQUE (instrumentid, date)` on `marketdata`, and the [balance snapshot](#balance-snapshot-optional) tables. The snapshot tables stay unused unless `BALANCE_SNAPSHOT=enabled`, which a database other people also write to should never have. An optional migration that fails doesn't block the required one: for example, if `marketdata` has duplicated `(instrumentid, date)` rows, the `UNIQUE` is skipped with a warning that includes the query to find them, the runner still exits 0, and placing orders works.
 
 ### Smoke test
 
@@ -212,6 +212,7 @@ Where each rule lives:
 | Rule | Where |
 |---|---|
 | Balance from `FILLED` orders; `NEW` LIMIT orders reserve | `src/domain/balance.ts` |
+| Balance snapshot: add up `FILLED` orders once, advance it with each order | `src/domain/balance.ts` (`foldFilled`), `src/infrastructure/typeorm-order-store.ts` |
 | Price, amount to shares, enough balance | `src/domain/order-rules.ts` |
 | `REJECTED` (stored) vs. `400` (not stored) | `src/domain/use-cases/place-order.ts`, `src/presentation/orders/place-order.schema.ts` |
 | One lock per user, timeouts | `src/infrastructure/typeorm-order-store.ts` |
@@ -275,7 +276,17 @@ npm test
 
 `npm run lint` and `npm run format:check` run ESLint (with types) and Prettier. Commits go through Husky: lint and format of the staged files, and a check that the message starts with `NN: `.
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push: `npm ci --engine-strict` on the Node version in `.nvmrc`, lint, format check, build, the tests with a coverage threshold against a Postgres service container, `npm audit`, and a checksum-verified gitleaks scan over the whole history.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push: `npm ci --engine-strict` on the Node version in `.nvmrc`, lint, format check, build, the tests with a coverage threshold against a Postgres service container, the API suites (`tests/orders`, `tests/portfolio`) again with `BALANCE_SNAPSHOT=enabled`, `npm audit`, and a checksum-verified gitleaks scan over the whole history.
+
+To run that second pass locally:
+
+```bash
+BALANCE_SNAPSHOT=enabled npm test -- tests/orders tests/portfolio            # macOS / Linux
+```
+
+```powershell
+$env:BALANCE_SNAPSHOT = 'enabled'; npm test -- tests/orders tests/portfolio; Remove-Item Env:BALANCE_SNAPSHOT    # Windows
+```
 
 ## Logs
 
@@ -343,21 +354,40 @@ docker compose --profile observability stop alloy docker-proxy loki grafana
 
 ## Migrations
 
-Three hand-written migrations, all additive, reversible and idempotent:
+Four hand-written migrations, all additive, reversible and idempotent:
 
 - **Required to place orders:** the `idempotency_keys` table, one row per user and key, tied to the order it created.
-- **Optional:** an index on `orders (userid, status)`, which every balance query uses; and `UNIQUE (instrumentid, date)` on `marketdata`, so the latest close is never ambiguous. Before adding it, the migration checks there are no duplicates; if there are, it's skipped with a warning and the query that finds them.
+- **Optional:**
+  - an index on `orders (userid, status)`, which every balance query uses;
+  - `UNIQUE (instrumentid, date)` on `marketdata`, so the latest close is never ambiguous. Before adding it, the migration checks there are no duplicates; if there are, it's skipped with a warning and the query that finds them;
+  - the `balance_snapshots` and `position_snapshots` tables, used only with `BALANCE_SNAPSHOT=enabled` (see [Balance snapshot](#balance-snapshot-optional)).
 
 The runner applies the required one first and then each optional one on its own, so a failing optional migration never blocks `idempotency_keys`: the runner logs a warning and still exits 0. In Docker the `api` container runs them against `db` every time it starts and does nothing when they're already applied. With Node:
 
 ```bash
 npm run migration:run
-npm run migration:revert    # undoes the one applied last; three times to undo all
+npm run migration:revert    # undoes the one applied last; four times to undo all
 ```
 
 A revert undoes the migration that ran last (TypeORM goes by the order they ran). On a database migrated by this runner that's an optional one; once `idempotency_keys` is reverted, placing orders returns `501` until the next `migration:run`. TypeORM records what ran in a `migrations` table of the local database.
 
 The runner only works against a local database: it refuses any `DATABASE_URL` whose host isn't `localhost`, `127.0.0.1` or `db`, or that overrides it with a `host` or `hostaddr` parameter, before it connects. `--allow-remote` lifts that check, on purpose, for a database that is yours. No migrations were run against the database provided by Cocos.
+
+## Balance snapshot (optional)
+
+Without it, every order and every portfolio read loads all the user's `FILLED` and `NEW` orders and adds them up. With it, a `FILLED` order is added up once:
+
+- **What's stored:** per user, the cash and the positions (quantity, shares bought and their value, for the average price) of every `FILLED` order up to a cutoff order id. `orders` stays the only source of truth (S-s3): the snapshot is a cache of it that can be dropped at any time.
+- **How a balance is computed:** the snapshot, plus the `FILLED` orders after its cutoff, plus every `NEW` order. `NEW` orders are always read in full, because a cancel can change them.
+- **When it moves:** in the same transaction as each order, under the same user lock, never after the response. Cancelling a `NEW` order never touches it.
+
+It's off by default and turned on with `BALANCE_SNAPSHOT=enabled`. The Docker `api` service turns it on, because its `db` is written only by this API.
+
+**Turn it on only where this API is the only writer of orders.** The cutoff assumes that every order of a user below it is already committed and counted. Another system writing orders can break that: one that commits an order with a lower id after the snapshot moved past it, or that turns a `NEW` order into `FILLED`. That order would then never be counted. For the same reason, leave it off against a shared database such as the one provided by Cocos.
+
+Turning it off and on again is safe. While it's off the cutoff doesn't move, and every order placed meanwhile gets a higher id, so it's counted when it's back on. If its tables are missing, the API logs a warning at startup and uses the full history; if they're dropped while it runs, it switches to the full history on the next request.
+
+The tests check that both ways give the same balances. In the domain, 200 generated order sequences are compared at every cut, first and last included, with buys, sells, cash in and out, `NEW`, `REJECTED` and `CANCELLED` orders, positions sold out and bought again, and negative positions like BMA's. Against the test database, every seed user's portfolio is compared after a sequence of real orders, under concurrency, and with the snapshot turned off and on again.
 
 ## Reload the seed
 
@@ -376,13 +406,13 @@ The same commands work in PowerShell. This only touches the local `db`, never `p
 - **No authentication, on purpose.** `userId` comes in the request; in production it would come from a token (for example a JWT), and a user could only act on their own orders.
 - **LIMIT orders stay `NEW`.** The statement doesn't ask to simulate the market, so nothing fills them; they only change when they're cancelled.
 - **Migrations only on a local database, or one that is yours** (`--allow-remote`). Placing orders against another database needs its `idempotency_keys` table.
-- **Balances are computed from the full order history.** Every order (inside the user's lock) and every portfolio read loads all the user's `FILLED` and `NEW` orders and sums them. That's instant on the seed, but it grows with each user's history.
+- **Balances read every `NEW` order, and every `FILLED` one when the snapshot is off.** By default, every order (inside the user's lock) and every portfolio read loads all the user's `FILLED` and `NEW` orders and sums them: instant on the seed, but it grows with each user's history. The [balance snapshot](#balance-snapshot-optional) removes the `FILLED` part, only where this API is the only writer of orders; open LIMIT orders are still read in full.
 
 ## Future improvements
 
 - Authentication (JWT), with the user taken from the token instead of the request.
 - Cleanup of expired idempotency keys (today a key older than 24 hours is taken over by the next order that uses it).
-- Balances at scale: aggregate them in SQL instead of loading every order; or keep a balance snapshot per user and add only the orders after its cutoff; or keep materialized balances updated in the same transaction as each order, with a periodic reconciliation against the orders. The balance logic is pure domain code, so a snapshot only changes what the store loads.
+- Balances at scale, beyond the snapshot: add up the `NEW` orders in SQL instead of loading them; and, if LIMIT orders are ever filled, have that fill advance the snapshot in the same transaction, under the user lock.
 - A front end to place orders and follow the portfolio.
 
 ## How I worked with AI

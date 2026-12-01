@@ -46,6 +46,12 @@ jobs:
       - run: npm run format:check
       - run: npm run build
       - run: npm test -- --coverage
+      # The run above has the balance snapshot off, its default. The API suites again with it on, so a change that
+      # breaks the snapshot path fails here even if the full-history path still passes.
+      - name: API suites with the balance snapshot on
+        run: npm test -- tests/orders tests/portfolio
+        env:
+          BALANCE_SNAPSHOT: enabled
       - run: npm audit
 
   secrets:

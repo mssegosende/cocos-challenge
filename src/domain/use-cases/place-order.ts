@@ -103,13 +103,13 @@ async function placeLocked(
     return { order, reason: priced.reason };
   }
 
-  const ledgerOrders = await locked.listLedgerOrders();
+  const ledger = await locked.loadLedger();
   const reason = findShortfall(
     request.side,
     priced.size,
     priced.price,
-    computeCashBalance(ledgerOrders),
-    computeShareBalance(ledgerOrders, request.instrumentId),
+    computeCashBalance(ledger),
+    computeShareBalance(ledger, request.instrumentId),
   );
   const newOrder: NewOrder = {
     ...orderBase,

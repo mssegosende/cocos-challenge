@@ -14,12 +14,14 @@ import { createPortfolioRouter } from './portfolio/portfolio.routes';
 export interface ServerOptions {
   // Checked once at startup: placing orders needs idempotency_keys.
   idempotencyTableExists: boolean;
+  // Only where the API is the only writer of orders: decided at startup from BALANCE_SNAPSHOT and the tables.
+  balanceSnapshots?: boolean;
   logger?: Logger;
 }
 
 export function createServer(
   dataSource: DataSource,
-  { idempotencyTableExists, logger = sharedLogger }: ServerOptions,
+  { idempotencyTableExists, balanceSnapshots = false, logger = sharedLogger }: ServerOptions,
 ): Express {
   const server = express();
 
@@ -30,8 +32,8 @@ export function createServer(
   server.use('/api/health', createHealthRouter(dataSource));
   server.use('/api/docs', createDocsRouter());
   server.use('/api/v1/instruments', createInstrumentsRouter(dataSource));
-  server.use('/api/v1/orders', createOrdersRouter(dataSource, idempotencyTableExists));
-  server.use('/api/v1/portfolio', createPortfolioRouter(dataSource));
+  server.use('/api/v1/orders', createOrdersRouter(dataSource, idempotencyTableExists, balanceSnapshots));
+  server.use('/api/v1/portfolio', createPortfolioRouter(dataSource, balanceSnapshots));
   server.use(notFoundHandler);
   server.use(createErrorHandler(logger));
 

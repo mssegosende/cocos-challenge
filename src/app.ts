@@ -1,5 +1,6 @@
 import { envs } from './config/envs';
 import { dataSource } from './data/data-source';
+import { balanceSnapshotTablesExist } from './infrastructure/balance-snapshot-table';
 import { idempotencyTableExists } from './infrastructure/idempotency-table';
 import { createServer } from './presentation/server';
 import { getErrorCode } from './shared/get-error-code';
@@ -23,7 +24,15 @@ async function main(): Promise<void> {
     });
   }
 
-  const server = createServer(dataSource, { idempotencyTableExists: hasIdempotencyTable });
+  const snapshotsRequested = envs.BALANCE_SNAPSHOT === 'enabled';
+  const balanceSnapshots = snapshotsRequested && (await balanceSnapshotTablesExist(dataSource));
+  if (snapshotsRequested && !balanceSnapshots) {
+    logger.warn('balance snapshot tables missing: balances come from the full order history', {
+      fix: 'npm run migration:run',
+    });
+  }
+
+  const server = createServer(dataSource, { idempotencyTableExists: hasIdempotencyTable, balanceSnapshots });
   const httpServer = server.listen(envs.PORT, () => {
     logger.info('API listening', { port: envs.PORT });
   });

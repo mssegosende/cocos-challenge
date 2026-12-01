@@ -47,8 +47,45 @@ Test: `tests/unit/balance.test.ts`, `tests/portfolio/get-portfolio.test.ts`.
 Chosen: every order (inside the user's lock) and every portfolio read loads all the user's `FILLED` and `NEW` orders and computes the balance from them: cash is the sum of `FILLED` orders at their own price, a `NEW` LIMIT BUY reserves cash and a `NEW` LIMIT SELL reserves shares, and available = total − reserved. No balances table.
 Why: the schema is used as given; `orders` is the single source of truth the statement defines, and a second table could disagree with it; and nothing changes for anyone else using the same database.
 Discarded: a balances or portfolio table, which needs a schema change and its own consistency with `orders`; not reserving for `NEW` orders, which lets the same cash be spent twice.
-What changes at scale: loading every order grows with each user's history. The options are aggregating in SQL instead of loading the rows; a balance snapshot per user plus the orders after its cutoff; or materialized balances updated in the same transaction as each order, with a periodic reconciliation against `orders`. The balance logic (`src/domain/balance.ts`) is pure domain code over a list of orders, so a snapshot only changes what the store loads, not how the balance is computed.
+What changes at scale: loading every order grows with each user's history. The opt-in balance snapshot below removes the `FILLED` part.
 Test: `tests/unit/balance.test.ts`, `tests/portfolio/get-portfolio.test.ts` (user 1: 627,500.00 available out of 753,000.00).
+
+**A balance snapshot of `FILLED` orders, opt-in at runtime.**
+Chosen:
+- **What's stored:** per user, the cash and the positions (quantity, shares bought and their value) of every `FILLED` order up to a cutoff order id, in two tables from an optional migration.
+- **How a balance is computed:** the snapshot, plus the `FILLED` orders after the cutoff, plus every `NEW` order.
+- **When it moves:** in the order's transaction, under the user lock, up to the id of the order just saved.
+- **Reads:** a portfolio read takes the snapshot and the later orders in one `REPEATABLE READ` transaction.
+- **Opt-in:** it's on only with `BALANCE_SNAPSHOT=enabled`; off, the tables are never read or written. Compose turns it on for the local `db`.
+- **Fallback:** missing tables, at startup or while running, mean the full history.
+
+The domain only gained a `Ledger` (an opening total plus the remaining orders) and one pure function, `foldFilled`, which both ways use.
+Why:
+- **Why it's safe to store:** a `FILLED` order never changes, so it can be added up once, while a `NEW` one can still be cancelled.
+- **Why the cutoff holds:** under the user lock, every earlier order of that user is already committed.
+- **Why it's opt-in:** that guarantee only holds if this API is the only writer of orders. Someone else's order committed with a lower id after the cutoff moved, or a `NEW` order filled elsewhere, would never be counted, and other people may be writing to the provided database. So it's opt-in, and off against a shared database.
+- **Why toggling is safe:** while off the cutoff doesn't move, and later orders get higher ids.
+- **Why S-s3 still holds:** `orders` stays the only source of truth; the snapshot is a cache of it.
+
+Discarded:
+- updating the snapshot after the response, or from a job, which leaves a window where balances don't add up;
+- one row with a `JSONB` of positions, which loses types and foreign keys;
+- a Postgres trigger, which would repeat the balance rule in SQL;
+- the snapshot on by default, which trusts every other writer of the database.
+
+Test: `tests/unit/balance-snapshot.test.ts`:
+- 200 generated sequences plus the seed's user 1, compared at every cut, first and last included;
+- each comparison covers cash, reserved, available, shares, traded instruments, average prices and the whole portfolio, at full precision;
+- the sequences include sold-out-and-rebought positions, negative positions and cash out.
+
+`tests/orders/balance-snapshot.test.ts`:
+- every seed user, after each step of a sequence of real orders, cancels, rejections and cash in and out;
+- the snapshot turned on, off and on again, and concurrent orders;
+- the stored snapshot equals its orders added up from scratch;
+- off, nothing written; tables dropped while running, still correct.
+
+CI also runs the existing API suites (`tests/orders`, `tests/portfolio`) a second time with `BALANCE_SNAPSHOT=enabled`, with the same expectations. With the cutoff counted twice they pass with the snapshot off and fail with it on (the concurrency test among them), so a change can't break only the snapshot path unnoticed.
+Counting the cutoff order twice fails 4 of them. Since both ways share `foldFilled`, an equality test can't catch a wrong rule inside it: forgetting earlier buys when a position sells out leaves those green, and it's the explicit average-price tests (200.00 and 928.95) that fail.
 
 **Invalid → 400; valid but not possible → 201 `REJECTED`.**
 Chosen: a malformed request is a `400` and nothing is stored. A valid request that the balance or the market doesn't allow is stored as `REJECTED` and answered with `201` and a `reason` (`INSUFFICIENT_CASH`, `INSUFFICIENT_SHARES`, `NO_MARKET_PRICE`, `ZERO_SHARES`).
@@ -143,7 +180,7 @@ Discarded: one stage, which ships the compiler and dev dependencies; a moving ta
 Test: `tests/app/shutdown.test.ts`, `tests/config/envs.test.ts` (the config starts without a `.env`).
 
 **CI: build, lint, format, tests with coverage, audit and secret scanning.**
-Chosen: GitHub Actions with a Postgres service container, actions pinned by commit SHA, and the gitleaks CLI (checksum-verified) over the whole history.
+Chosen: GitHub Actions with a Postgres service container, actions pinned by commit SHA, and the gitleaks CLI (checksum-verified) over the whole history. The API suites run twice: with the balance snapshot off, its default, and on.
 Why: none of these should depend on remembering to run them.
 Discarded: `gitleaks-action`, which on a push skips merge commits and follows only the first parent, so with `merge --no-ff` it would scan none of the merged commits; Dependabot alone, which doesn't stop a push.
 Test: the workflow itself (`.github/workflows/ci.yml`).
@@ -205,5 +242,7 @@ They protect against different things, and the API needs both.
 **A `GET` that could type into a container.** The proxy's rules allowed `GET` on containers, and `attach/ws` is a `GET`: it opened a websocket (`101`) that can write to a container's stdin. Caught by probing the endpoints the switch leaves open, not only the ones it was meant for; the proxy now gets its own template with one rule that denies `attach`.
 
 **Container discovery needed the networks.** With the networks endpoint closed, Alloy's container discovery failed with `403` every 5 seconds, because it also lists networks. Caught in Alloy's own logs before any request was checked; Alloy now reads the `api` container by name and lists nothing.
+
+**A test that couldn't fail.** The first helper that checks the stored snapshot compared the snapshot with itself, so it passed whatever was stored. Caught by rereading the test before trusting it; it now compares against the orders added up from scratch. In the same review, a "sell the whole position" step left 5 shares reserved by a LIMIT SELL, so it wasn't a sell-out at all. Now each step asserts the status it expects.
 
 **A clean package with a vulnerable tree.** The Bruno CLI had no advisories of its own, but `npm audit` of its dependency tree found 8 high (axios, a faker helper, form-data, js-yaml). It was never run; the collection is checked request by request instead.

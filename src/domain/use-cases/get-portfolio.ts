@@ -10,12 +10,12 @@ export class GetPortfolio {
       throw new NotFoundError('User');
     }
 
-    const ledgerOrders = await this.portfolioStore.listLedgerOrders(userId);
-    const instrumentIds = tradedInstrumentIds(ledgerOrders);
+    const ledger = await this.portfolioStore.loadLedger(userId);
+    const instrumentIds = tradedInstrumentIds(ledger);
     const [instruments, latestPrices] = await Promise.all([
       this.portfolioStore.findInstruments(instrumentIds),
       this.portfolioStore.findLatestPrices(instrumentIds),
     ]);
-    return buildPortfolio(ledgerOrders, instruments, latestPrices);
+    return buildPortfolio(ledger, instruments, latestPrices);
   }
 }

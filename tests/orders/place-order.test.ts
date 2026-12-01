@@ -2,9 +2,9 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { dataSource } from '../../src/data/data-source';
 import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
-import { createServer } from '../../src/presentation/server';
 import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
 import { countOrders, resetDatabase } from '../helpers/database';
+import { createApiServer } from '../helpers/server';
 import { postOrder } from '../helpers/orders';
 
 // Ids from db/database.sql. User 1 starts with $627,500 available, 40 PAMP and −10 BMA.
@@ -27,7 +27,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource, { idempotencyTableExists: true });
+  server = createApiServer(dataSource, { idempotencyTableExists: true });
 });
 
 function placeOrder(body: object) {

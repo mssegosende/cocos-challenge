@@ -11,6 +11,7 @@ import {
   ORDERS_USERID_STATUS_INDEX,
 } from '../../src/data/migrations/1795737600000-AddOrdersUserIdStatusIndex';
 import { CreateIdempotencyKeys1795737720000 } from '../../src/data/migrations/1795737720000-CreateIdempotencyKeys';
+import { CreateBalanceSnapshots1795737780000 } from '../../src/data/migrations/1795737780000-CreateBalanceSnapshots';
 import { NonLocalDatabaseError, assertLocalDatabase, runMigrations } from '../../src/data/run-migrations';
 import { idempotencyTableExists } from '../../src/infrastructure/idempotency-table';
 import { createServer } from '../../src/presentation/server';
@@ -183,7 +184,11 @@ describe('migration runner: the required migration first, optional ones never bl
 
     const run = await runMigrations('run', testDatabaseUrl);
 
-    expect(run.applied).toEqual(['CreateIdempotencyKeys1795737720000', 'AddOrdersUserIdStatusIndex1795737600000']);
+    expect(run.applied).toEqual([
+      'CreateIdempotencyKeys1795737720000',
+      'AddOrdersUserIdStatusIndex1795737600000',
+      'CreateBalanceSnapshots1795737780000',
+    ]);
     expect(run.optionalFailures).toEqual([
       {
         migration: 'AddMarketDataInstrumentDateUnique1795737660000',
@@ -195,7 +200,7 @@ describe('migration runner: the required migration first, optional ones never bl
     expect(await uniqueExists()).toBe(false);
   });
 
-  it('without duplicates, all three are applied', async () => {
+  it('without duplicates, all four are applied', async () => {
     const run = await runMigrations('run', testDatabaseUrl);
 
     expect(run).toEqual({
@@ -203,12 +208,15 @@ describe('migration runner: the required migration first, optional ones never bl
         'CreateIdempotencyKeys1795737720000',
         'AddOrdersUserIdStatusIndex1795737600000',
         'AddMarketDataInstrumentDateUnique1795737660000',
+        'CreateBalanceSnapshots1795737780000',
       ],
       optionalFailures: [],
     });
     expect(await tableExists('idempotency_keys')).toBe(true);
     expect(await indexExists()).toBe(true);
     expect(await uniqueExists()).toBe(true);
+    expect(await tableExists('balance_snapshots')).toBe(true);
+    expect(await tableExists('position_snapshots')).toBe(true);
   });
 
   it('a failing required migration still stops the run, before any optional one', async () => {
@@ -218,15 +226,34 @@ describe('migration runner: the required migration first, optional ones never bl
     await expect(runMigrations('run', testDatabaseUrl)).rejects.toThrow();
     expect(await tableExists('idempotency_keys')).toBe(false);
     expect(await uniqueExists()).toBe(false);
+    expect(await tableExists('balance_snapshots')).toBe(false);
   });
 
   it('a revert undoes the migration that ran last, not the newest by name', async () => {
     await runMigrations('run', testDatabaseUrl);
 
-    const reverted = await runMigrations('revert', testDatabaseUrl);
+    const firstRevert = await runMigrations('revert', testDatabaseUrl);
+    const secondRevert = await runMigrations('revert', testDatabaseUrl);
 
-    expect(reverted.applied).toEqual(['AddMarketDataInstrumentDateUnique1795737660000']);
+    expect(firstRevert.applied).toEqual(['CreateBalanceSnapshots1795737780000']);
+    expect(await tableExists('balance_snapshots')).toBe(false);
+    expect(await tableExists('position_snapshots')).toBe(false);
+    expect(secondRevert.applied).toEqual(['AddMarketDataInstrumentDateUnique1795737660000']);
     expect(await uniqueExists()).toBe(false);
     expect(await tableExists('idempotency_keys')).toBe(true);
+  });
+
+  it('the snapshot migration is idempotent and reversible', async () => {
+    const snapshotMigration = new CreateBalanceSnapshots1795737780000();
+
+    await snapshotMigration.up(queryRunner);
+    await snapshotMigration.up(queryRunner);
+    expect(await tableExists('balance_snapshots')).toBe(true);
+    expect(await tableExists('position_snapshots')).toBe(true);
+
+    await snapshotMigration.down(queryRunner);
+    await snapshotMigration.down(queryRunner);
+    expect(await tableExists('balance_snapshots')).toBe(false);
+    expect(await tableExists('position_snapshots')).toBe(false);
   });
 });

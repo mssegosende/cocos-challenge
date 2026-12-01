@@ -7,8 +7,12 @@ import { PlaceOrder } from '../../domain/use-cases/place-order';
 import { TypeOrmOrderStore } from '../../infrastructure/typeorm-order-store';
 import { createOrdersController } from './orders.controller';
 
-export function createOrdersRouter(dataSource: DataSource, idempotencyTableExists: boolean): Router {
-  const orderStore = new TypeOrmOrderStore(dataSource);
+export function createOrdersRouter(
+  dataSource: DataSource,
+  idempotencyTableExists: boolean,
+  balanceSnapshots: boolean,
+): Router {
+  const orderStore = new TypeOrmOrderStore(dataSource, { balanceSnapshots });
   const ordersController = createOrdersController(new PlaceOrder(orderStore), new CancelOrder(orderStore));
 
   // Every valid order is stored, even a REJECTED one: a client in a loop would fill the table.

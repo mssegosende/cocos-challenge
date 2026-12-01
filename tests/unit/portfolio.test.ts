@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import type { LedgerOrder } from '../../src/domain/balance';
+import { fullLedger, type LedgerOrder } from '../../src/domain/balance';
 import { averageBuyPrice, buildPortfolio, type Position } from '../../src/domain/portfolio';
 import { ARS, BMA, METR, PAMP, userOneInstruments, userOneLatestPrices, userOneOrders } from '../fixtures/seed';
 
@@ -26,7 +26,7 @@ describe('averageBuyPrice (S-s4)', () => {
   ];
 
   it('weights FILLED buys by size', () => {
-    expect(averageBuyPrice(orders, PAMP)?.toFixed(2)).toBe('175.00');
+    expect(averageBuyPrice(fullLedger(orders), PAMP)?.toFixed(2)).toBe('175.00');
   });
 
   it('sells do not change it', () => {
@@ -34,13 +34,13 @@ describe('averageBuyPrice (S-s4)', () => {
       ...orders,
       { instrumentId: PAMP, side: 'SELL', size: 20, price: new Decimal('500'), status: 'FILLED' },
     ];
-    expect(averageBuyPrice(withSell, PAMP)?.toFixed(2)).toBe('175.00');
+    expect(averageBuyPrice(fullLedger(withSell), PAMP)?.toFixed(2)).toBe('175.00');
   });
 });
 
 describe('buildPortfolio', () => {
   it('gives the expected numbers for user 1 (P-s1 · P-s2 · P-s3)', () => {
-    const portfolio = buildPortfolio(userOneOrders, userOneInstruments, userOneLatestPrices);
+    const portfolio = buildPortfolio(fullLedger(userOneOrders), userOneInstruments, userOneLatestPrices);
 
     expect(portfolio.totalValue.toFixed(2)).toBe('889756.00');
     expect(portfolio.availableCash.toFixed(2)).toBe('627500.00');
@@ -82,7 +82,7 @@ describe('buildPortfolio', () => {
   });
 
   it('a negative seed position shows its value but no return (P-s4)', () => {
-    const portfolio = buildPortfolio(userOneOrders, userOneInstruments, userOneLatestPrices);
+    const portfolio = buildPortfolio(fullLedger(userOneOrders), userOneInstruments, userOneLatestPrices);
     const bma = portfolio.positions.find((position) => position.instrumentId === BMA);
 
     expect(bma?.marketValue?.toFixed(2)).toBe('-15028.00');
@@ -97,7 +97,7 @@ describe('buildPortfolio', () => {
       { instrumentId: METR, side: 'SELL', size: 2, price: new Decimal('260'), status: 'FILLED' },
     ];
 
-    const portfolio = buildPortfolio(soldOut, userOneInstruments, userOneLatestPrices);
+    const portfolio = buildPortfolio(fullLedger(soldOut), userOneInstruments, userOneLatestPrices);
 
     expect(portfolio.positions).toEqual([]);
     expect(portfolio.totalValue.toFixed(2)).toBe('1020.00');
@@ -109,7 +109,7 @@ describe('buildPortfolio', () => {
       { instrumentId: PAMP, side: 'BUY', size: 1, price: new Decimal('900'), status: 'FILLED' },
     ];
 
-    const portfolio = buildPortfolio(orders, userOneInstruments, []);
+    const portfolio = buildPortfolio(fullLedger(orders), userOneInstruments, []);
 
     expect(portfolio.totalValue.toFixed(2)).toBe('100.00');
     expect(formatPosition(portfolio.positions[0])).toMatchObject({
@@ -127,7 +127,7 @@ describe('buildPortfolio', () => {
     ];
     const prices = [{ instrumentId: PAMP, close: new Decimal('925.85'), previousClose: null }];
 
-    const [position] = buildPortfolio(orders, userOneInstruments, prices).positions;
+    const [position] = buildPortfolio(fullLedger(orders), userOneInstruments, prices).positions;
 
     expect(position.dailyReturnPct).toBeNull();
     expect(position.totalReturnPct?.toFixed(2)).toBe('2.87');

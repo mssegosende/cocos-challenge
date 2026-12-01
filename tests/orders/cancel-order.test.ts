@@ -4,8 +4,8 @@ import { dataSource } from '../../src/data/data-source';
 import type { StoredOrder } from '../../src/domain/order';
 import { TypeOrmOrderStore } from '../../src/infrastructure/typeorm-order-store';
 import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
-import { createServer } from '../../src/presentation/server';
 import { errorResponseSchema, invalidRequestResponseSchema } from '../../src/presentation/response-formats';
+import { createApiServer } from '../helpers/server';
 import { resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 import { LOMA, PAMP } from '../fixtures/seed';
@@ -31,7 +31,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource, { idempotencyTableExists: true });
+  server = createApiServer(dataSource, { idempotencyTableExists: true });
 });
 
 afterEach(() => {

@@ -4,9 +4,9 @@ import { dataSource } from '../../src/data/data-source';
 import { idempotencyTableExists } from '../../src/infrastructure/idempotency-table';
 import { TypeOrmOrderStore } from '../../src/infrastructure/typeorm-order-store';
 import { orderResponseSchema } from '../../src/presentation/orders/order-response.schema';
-import { createServer } from '../../src/presentation/server';
 import { errorResponseSchema } from '../../src/presentation/response-formats';
 import { countIdempotencyKeys, countOrders, resetDatabase } from '../helpers/database';
+import { createApiServer } from '../helpers/server';
 import { newIdempotencyKey, postOrder } from '../helpers/orders';
 
 // Ids from db/database.sql. The seed has 11 orders; user 1 starts with $627,500 available.
@@ -32,7 +32,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource, { idempotencyTableExists: true });
+  server = createApiServer(dataSource, { idempotencyTableExists: true });
 });
 
 afterEach(() => {
@@ -258,7 +258,9 @@ describe('POST /api/v1/orders · without idempotency_keys → 501, nothing store
 
   it('checked at startup: orders answer 501, cancelling still works', async () => {
     await dataSource.query('DROP TABLE idempotency_keys');
-    const withoutTable = createServer(dataSource, { idempotencyTableExists: await idempotencyTableExists(dataSource) });
+    const withoutTable = createApiServer(dataSource, {
+      idempotencyTableExists: await idempotencyTableExists(dataSource),
+    });
 
     const placed = await postOrder(withoutTable, marketBuy);
     const cancelled = await request(withoutTable).post('/api/v1/orders/5/cancel').send({ userId: USER_ID });

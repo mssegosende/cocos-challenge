@@ -21,6 +21,8 @@ services:
     environment:
       PORT: '3000'
       DATABASE_URL: postgresql://cocos:cocos@db:5432/cocos
+      # The local db is written only by this API, the one case where the balance snapshot is safe.
+      BALANCE_SNAPSHOT: enabled
     ports:
       - '127.0.0.1:3000:3000'
     depends_on:

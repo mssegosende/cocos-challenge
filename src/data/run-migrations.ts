@@ -8,6 +8,7 @@ import {
   DuplicateMarketDataError,
 } from './migrations/1795737660000-AddMarketDataInstrumentDateUnique';
 import { CreateIdempotencyKeys1795737720000 } from './migrations/1795737720000-CreateIdempotencyKeys';
+import { CreateBalanceSnapshots1795737780000 } from './migrations/1795737780000-CreateBalanceSnapshots';
 
 export type MigrationDirection = 'run' | 'revert';
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- TypeORM's own type for a migrations list.
@@ -18,7 +19,11 @@ export const ALLOW_REMOTE_FLAG = '--allow-remote';
 // Placing orders needs the required one; the optional ones only speed up or tighten the data. Required first, so an
 // optional one that fails (the UNIQUE over duplicated prices) can never leave the API without idempotency_keys.
 const REQUIRED_MIGRATIONS = [CreateIdempotencyKeys1795737720000];
-const OPTIONAL_MIGRATIONS = [AddOrdersUserIdStatusIndex1795737600000, AddMarketDataInstrumentDateUnique1795737660000];
+const OPTIONAL_MIGRATIONS = [
+  AddOrdersUserIdStatusIndex1795737600000,
+  AddMarketDataInstrumentDateUnique1795737660000,
+  CreateBalanceSnapshots1795737780000,
+];
 const ALL_MIGRATIONS = [...REQUIRED_MIGRATIONS, ...OPTIONAL_MIGRATIONS];
 
 export interface MigrationOptions {

@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { dataSource } from '../../src/data/data-source';
-import { createServer } from '../../src/presentation/server';
+import { createApiServer } from '../helpers/server';
 import { resetDatabase } from '../helpers/database';
 import { postOrder } from '../helpers/orders';
 
@@ -19,7 +19,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(dataSource);
-  server = createServer(dataSource, { idempotencyTableExists: true });
+  server = createApiServer(dataSource, { idempotencyTableExists: true });
 });
 
 describe('POST /api/v1/orders · concurrent orders from one user (O-s5)', () => {

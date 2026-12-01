@@ -1,17 +1,20 @@
 import Decimal from 'decimal.js';
-import { In, IsNull, LessThan, Not, type DataSource, type EntityManager } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Not, type DataSource, type EntityManager } from 'typeorm';
+import { BalanceSnapshotEntity } from '../data/entities/balance-snapshot.entity';
 import { IdempotencyKeyEntity } from '../data/entities/idempotency-key.entity';
 import { InstrumentEntity } from '../data/entities/instrument.entity';
 import { OrderEntity } from '../data/entities/order.entity';
+import { PositionSnapshotEntity } from '../data/entities/position-snapshot.entity';
 import { UserEntity } from '../data/entities/user.entity';
 import { IDEMPOTENCY_KEYS_PRIMARY_KEY } from '../data/migrations/1795737720000-CreateIdempotencyKeys';
-import type { LedgerOrder } from '../domain/balance';
+import { foldFilled, fullLedger, type FilledTotals, type Ledger, type LedgerOrder } from '../domain/balance';
 import { IdempotencyKeyRaceError, IdempotencyUnavailableError, OrderStoreBusyError } from '../domain/errors';
 import type { NewOrder, Order, OrderSide, OrderStatus, StoredOrder } from '../domain/order';
 import type { InstrumentInfo, LatestPrice } from '../domain/portfolio';
 import type { IdempotencyEntry, InstrumentSummary, LockedOrders, OrderStore } from '../domain/ports/order-store';
 import type { PortfolioStore } from '../domain/ports/portfolio-store';
 import { getErrorCode } from '../shared/get-error-code';
+import { balanceSnapshotTablesExist } from './balance-snapshot-table';
 import { findLatestPrices } from './latest-prices';
 
 // An order normally waits milliseconds for the user lock: seconds mean something is stuck.
@@ -23,8 +26,21 @@ const UNIQUE_VIOLATION = '23505';
 const LOCK_NOT_AVAILABLE = '55P03';
 const QUERY_CANCELED = '57014';
 
+export interface OrderStoreOptions {
+  // Only where the API is the only writer of orders: an order written by anyone else could land below the cutoff
+  // and never be counted. Off, the snapshot tables are never read or written, even if they exist.
+  balanceSnapshots?: boolean;
+}
+
 export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
-  constructor(private readonly dataSource: DataSource) {}
+  private balanceSnapshots: boolean;
+
+  constructor(
+    private readonly dataSource: DataSource,
+    { balanceSnapshots = false }: OrderStoreOptions = {},
+  ) {
+    this.balanceSnapshots = balanceSnapshots;
+  }
 
   userExists(userId: number): Promise<boolean> {
     return this.dataSource.getRepository(UserEntity).existsBy({ id: userId });
@@ -52,11 +68,24 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
     return findLatestPrices(this.dataSource, instrumentIds);
   }
 
-  listLedgerOrders(userId: number): Promise<LedgerOrder[]> {
-    return listLedgerOrders(this.dataSource.manager, userId);
+  async loadLedger(userId: number): Promise<Ledger> {
+    if (!this.balanceSnapshots) {
+      return fullLedger(await listLedgerOrders(this.dataSource.manager, userId));
+    }
+    try {
+      // One view of the database for the three reads: one by one, an order committed between reading the snapshot
+      // and reading the later orders could be counted twice.
+      return await this.dataSource.transaction('REPEATABLE READ', (manager) => loadSnapshotLedger(manager, userId));
+    } catch (error) {
+      if (await this.snapshotTablesWentMissing(error)) {
+        return this.loadLedger(userId);
+      }
+      throw error;
+    }
   }
 
   async withUserLock<Result>(userId: number, work: (locked: LockedOrders) => Promise<Result>): Promise<Result> {
+    const useSnapshots = this.balanceSnapshots;
     try {
       return await this.dataSource.transaction(async (manager) => {
         // SET LOCAL lasts until this transaction ends: other queries keep Postgres's defaults.
@@ -67,9 +96,23 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
           where: { id: userId },
           lock: { mode: 'pessimistic_write' },
         });
+        let loadedLedger: Ledger | null = null;
         return work({
-          listLedgerOrders: () => listLedgerOrders(manager, userId),
-          save: (order) => saveOrder(manager, order),
+          loadLedger: async () => {
+            loadedLedger = useSnapshots
+              ? await loadSnapshotLedger(manager, userId)
+              : fullLedger(await listLedgerOrders(manager, userId));
+            return loadedLedger;
+          },
+          save: async (order) => {
+            const saved = await saveOrder(manager, order);
+            // Same transaction and same lock as the order: the snapshot is never ahead of or behind the orders.
+            // An order rejected before reading the balance changes nothing, so the snapshot stays as it is.
+            if (useSnapshots && loadedLedger !== null) {
+              await advanceSnapshot(manager, userId, loadedLedger, saved);
+            }
+            return saved;
+          },
           findIdempotencyEntry: (key) => this.findIdempotencyEntry(userId, key, manager),
           findOrder: (orderId) => this.findUserOrder(orderId, userId, manager),
           insertIdempotencyEntry: (key, entry) => insertIdempotencyEntry(manager, userId, key, entry),
@@ -78,9 +121,22 @@ export class TypeOrmOrderStore implements OrderStore, PortfolioStore {
         });
       });
     } catch (error) {
+      // The transaction rolled back whole, order and key included, so running it again is safe.
+      if (useSnapshots && (await this.snapshotTablesWentMissing(error))) {
+        return this.withUserLock(userId, work);
+      }
       const code = getErrorCode(error);
       throw code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED ? new OrderStoreBusyError() : error;
     }
+  }
+
+  // Dropped while the API runs (a migration:revert): back to the full history, as with BALANCE_SNAPSHOT off.
+  private async snapshotTablesWentMissing(error: unknown): Promise<boolean> {
+    if (getErrorCode(error) !== UNDEFINED_TABLE || (await balanceSnapshotTablesExist(this.dataSource))) {
+      return false;
+    }
+    this.balanceSnapshots = false;
+    return true;
   }
 
   async findIdempotencyEntry(
@@ -216,18 +272,29 @@ function fromOrderEntity(order: OrderEntity): StoredOrder {
   };
 }
 
-async function listLedgerOrders(manager: EntityManager, userId: number): Promise<LedgerOrder[]> {
+async function listLedgerOrders(
+  manager: EntityManager,
+  userId: number,
+  filledAfterOrderId?: number,
+): Promise<LedgerOrder[]> {
   // The columns are nullable and have no CHECK: rows with a missing value or an unknown side can't be counted.
   // The WHERE guarantees the values, so the casts below are safe.
+  const countable = {
+    userId,
+    instrumentId: Not(IsNull()),
+    side: In(['BUY', 'SELL', 'CASH_IN', 'CASH_OUT']),
+    size: Not(IsNull()),
+    price: Not(IsNull()),
+  };
   const rows = await manager.getRepository(OrderEntity).find({
-    where: {
-      userId,
-      status: In(['FILLED', 'NEW']),
-      instrumentId: Not(IsNull()),
-      side: In(['BUY', 'SELL', 'CASH_IN', 'CASH_OUT']),
-      size: Not(IsNull()),
-      price: Not(IsNull()),
-    },
+    where:
+      filledAfterOrderId === undefined
+        ? { ...countable, status: In(['FILLED', 'NEW']) }
+        : // FILLED orders up to the cutoff are in the snapshot. NEW ones are always read whole: a cancel changes them.
+          [
+            { ...countable, status: 'NEW' },
+            { ...countable, status: 'FILLED', id: MoreThan(filledAfterOrderId) },
+          ],
   });
   return rows.flatMap((row) =>
     row.instrumentId === null || row.side === null || row.size === null || row.price === null || row.status === null
@@ -247,4 +314,59 @@ async function listLedgerOrders(manager: EntityManager, userId: number): Promise
 async function saveOrder(manager: EntityManager, order: NewOrder): Promise<Order> {
   const saved = await manager.getRepository(OrderEntity).save(manager.create(OrderEntity, order));
   return { ...order, id: saved.id };
+}
+
+// Without a snapshot yet, the full history; the first order placed with snapshots on creates it.
+async function loadSnapshotLedger(manager: EntityManager, userId: number): Promise<Ledger> {
+  const snapshot = await manager.getRepository(BalanceSnapshotEntity).findOneBy({ userId });
+  if (snapshot === null) {
+    return fullLedger(await listLedgerOrders(manager, userId));
+  }
+  const positionRows = await manager.getRepository(PositionSnapshotEntity).findBy({ userId });
+  const opening: FilledTotals = {
+    cash: snapshot.cash,
+    positions: new Map(
+      positionRows.map((row) => [
+        row.instrumentId,
+        { quantity: row.quantity, boughtShares: row.boughtShares, boughtValue: row.boughtValue },
+      ]),
+    ),
+  };
+  return { opening, orders: await listLedgerOrders(manager, userId, snapshot.cutoffOrderId) };
+}
+
+// The new cutoff is the saved order: under the user lock every earlier order of this user is already committed,
+// and the ledger read in this transaction holds each FILLED one the snapshot didn't have yet.
+async function advanceSnapshot(manager: EntityManager, userId: number, ledger: Ledger, saved: Order): Promise<void> {
+  const savedOrders: LedgerOrder[] =
+    saved.size === null || saved.price === null
+      ? []
+      : [
+          {
+            instrumentId: saved.instrumentId,
+            side: saved.side,
+            size: saved.size,
+            price: saved.price,
+            status: saved.status,
+          },
+        ];
+  const newOrders = [...ledger.orders, ...savedOrders];
+  const totals = foldFilled(ledger.opening, newOrders);
+
+  await manager
+    .getRepository(BalanceSnapshotEntity)
+    .upsert({ userId, cutoffOrderId: saved.id, cash: totals.cash, updatedAt: new Date() }, ['userId']);
+
+  const touchedInstrumentIds = new Set(
+    newOrders
+      .filter((order) => order.status === 'FILLED' && (order.side === 'BUY' || order.side === 'SELL'))
+      .map((order) => order.instrumentId),
+  );
+  const positionRows = [...touchedInstrumentIds].flatMap((instrumentId) => {
+    const position = totals.positions.get(instrumentId);
+    return position === undefined ? [] : [{ userId, instrumentId, ...position }];
+  });
+  if (positionRows.length > 0) {
+    await manager.getRepository(PositionSnapshotEntity).upsert(positionRows, ['userId', 'instrumentId']);
+  }
 }

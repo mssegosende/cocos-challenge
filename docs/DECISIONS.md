@@ -17,7 +17,7 @@ Why: the database may be shared, and a retried order must not spend twice.
 Discarded: altering the provided tables (`NOT NULL`, `CHECK`), which could break whoever else uses them; keeping idempotency in memory, which is lost on restart and doesn't work with several instances.
 Test: `tests/orders/idempotency.test.ts` (501 without the table, checked at startup and when it disappears at runtime).
 
-**Two optional migrations: an index and a `UNIQUE`.**
+**The optional index and `UNIQUE`.**
 Chosen: an index on `orders (userid, status)` and `UNIQUE (instrumentid, date)` on `marketdata`. Hand-written, additive, reversible and idempotent; the `UNIQUE` checks for duplicates first and fails with a clear message if there are any. The runner applies the required `idempotency_keys` first and each optional migration on its own, so a failing optional one is logged as a warning, the runner exits 0, and it never blocks the required table.
 Why: every order reads the user's `FILLED` and `NEW` orders, and one price per instrument and day keeps "the latest close" unambiguous. Neither is needed to place orders, so neither may stop the migration that is.
 Discarded: `migration:generate`, which proposes dropping and recreating columns against this schema; no migrations at all, which leaves the latest price ambiguous if a duplicate row ever appears.

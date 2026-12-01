@@ -189,7 +189,14 @@ Test: the workflow itself (`.github/workflows/ci.yml`).
 Chosen: every new dependency is the newest version published at least a week earlier, with no advisories, checked against a control case; `.npmrc` enforces `min-release-age=7`. The install scripts of `esbuild`, `@parcel/watcher` and `@scarf/scarf` are denied in `allowScripts`.
 Why: a hijacked release is usually caught within days, and none of those scripts is needed (one of them only sends install analytics).
 Discarded: always the latest version; approving the scripts.
-Test: `npm audit` in CI; `npm ci` runs no install script.
+Test: `npm audit --omit=dev` in CI; `npm ci` runs no install script.
+
+**Advisories: the production tree blocks, dev-only ones are reported.**
+Chosen: CI fails on any advisory in the production tree (`npm audit --omit=dev`, which must stay at 0). The full `npm audit` runs as well, without blocking, and prints its report. A dev-only advisory is fixed once a fixed release passes the 7-day rule.
+Why: the 7-day rule and a fresh advisory can collide. What the API ships with can't wait. A test or lint tool can wait a few days for a fix that has been out long enough to trust, and a CI that stays red for days would hide every other failure.
+Discarded: an exception to the 7-day rule for the fix, which installs a release only days old, exactly what the rule guards against; dropping the full audit, which would let dev-only advisories go unnoticed.
+Current case: `cross-spawn` GHSA-ghv9-86vm-4v8m (command injection on Windows when spawning batch files), pulled in by ESLint and Jest. Every fixed release was published on November 28 or 29. It's reported without blocking until December 5 at 18:48 UTC, when 7.1.0 turns 7 days old; then an override to `^7.1.0` goes in.
+Test: the CI workflow (`npm audit --omit=dev` blocks; the full `npm audit` has `continue-on-error`).
 
 **Logs in Grafana through Alloy and Loki, opt-in.**
 Chosen: Grafana Alloy, Loki and Grafana, plus a Docker socket proxy, behind a compose profile (`observability`), so a plain `docker compose up` neither pulls nor starts them. Every image is pinned by version and digest and is at least 7 days old; ports are on `127.0.0.1` only, and Grafana is on 3002 because 3001 is kept for the front end. Grafana is provisioned from files with the Loki datasource and one dashboard: requests by status and by route, p95 `durationMs`, and the log lines filtered by request id. Alloy adds a single label (`service="api"`), and the JSON fields are parsed at query time. Usage reporting is off in all three.

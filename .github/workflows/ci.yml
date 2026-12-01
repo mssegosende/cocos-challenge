@@ -52,7 +52,12 @@ jobs:
         run: npm test -- tests/orders tests/portfolio
         env:
           BALANCE_SNAPSHOT: enabled
-      - run: npm audit
+      # What the API ships with must stay at 0 advisories: this one blocks.
+      - run: npm audit --omit=dev
+      # Dev-only advisories are printed but don't block: their fix may not have passed the 7-day rule yet.
+      - name: Full npm audit, reported without blocking
+        run: npm audit
+        continue-on-error: true
 
   secrets:
     runs-on: ubuntu-24.04

@@ -4,6 +4,21 @@
 
 A REST API for the Cocos Capital backend challenge: place and cancel orders, search instruments and read a user's portfolio, on top of the provided Postgres schema and seed. Node.js 24 with Express 5, TypeScript, TypeORM, Zod and decimal.js; tested with Jest against a real Postgres.
 
+- **Run it:** `docker compose up -d --build api`, then open the [Swagger UI](http://localhost:3000/api/docs) ([details](#with-docker-recommended)).
+- **Safe to retry and to race:** every order needs an `Idempotency-Key`, and a per-user lock in the database (`SELECT … FOR UPDATE`) keeps two concurrent orders from spending the same cash.
+- **Balances that scale:** an opt-in [balance snapshot](#balance-snapshot-optional) (off by default) adds up filled orders once instead of on every request.
+- **Easy to follow:** one JSON log line per request with its id, searchable in [Grafana](#observability-optional) (opt-in).
+- **Docs that can't drift:** the OpenAPI spec is generated from the same Zod schemas that validate the requests; the design decisions, with the options discarded and the tests that back them, are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Contents
+
+- [Quick start](#quick-start): [Docker](#with-docker-recommended) · [Node](#with-node-development) · [Your own database](#against-your-own-database) · [Smoke test](#smoke-test) · [Ports and services](#ports-and-services)
+- [Endpoints](#endpoints) · [Try it](#try-it) · [Bruno collection](#bruno-collection) · [Errors and idempotency](#errors-and-idempotency)
+- [Architecture](#architecture) · [Business rules and assumptions](#business-rules-and-assumptions) · [Data findings](#data-findings)
+- [Tests and CI](#tests-and-ci) · [Logs](#logs) · [Observability (optional)](#observability-optional)
+- [Migrations](#migrations) · [Balance snapshot (optional)](#balance-snapshot-optional) · [Reload the seed](#reload-the-seed)
+- [Known limits](#known-limits) · [Future improvements](#future-improvements) · [How I worked with AI](#how-i-worked-with-ai)
+
 The repo has the API (`src/`), its tests (`tests/`), the seed (`db/database.sql`), a Docker setup, a [Bruno](https://www.usebruno.com/) collection (`bruno/`) and the main design decisions ([docs/DECISIONS.md](docs/DECISIONS.md)).
 
 ## Quick start
@@ -28,7 +43,7 @@ docker compose ps api
 
 The `api` service starts `db` (a local Postgres loaded with the seed), waits until it's healthy, applies the migrations and listens on `localhost:3000`. Once `docker compose ps api` shows `healthy`, run the smoke test below.
 
-The container always uses the local `db`, whatever your `.env` says: its `DATABASE_URL` is written in `docker-compose.yml`. `docker compose stop api` lets the requests in flight finish before the container exits; `docker compose down` removes the containers.
+The container always uses the local `db`, whatever your `.env` says: its `DATABASE_URL` is written in `docker-compose.yml`. `docker compose stop api` lets the requests in flight finish before the container exits; `docker compose down` removes the containers, and if you started the [observability](#observability-optional) services, `docker compose --profile observability down` removes those too.
 
 ### With Node (development)
 
@@ -86,12 +101,12 @@ Expected: `{"status":"ok","db":"up"}` (`503` with `{"status":"error","db":"down"
 
 | Service | Address | What it is |
 |---|---|---|
-| `api` | http://localhost:3000 | The API (Docker); `npm run dev` uses the same port |
+| `api` | http://localhost:3000/api/docs | The API (Docker) and its docs; `npm run dev` uses the same port |
 | `db` | `localhost:5434` (user `cocos`, password `cocos`, database `cocos`) | The API's database, loaded with `db/database.sql` |
 | `postgres-test` | `localhost:5433` (user `test`, password `test`, database `cocos_test`) | The tests' database, reloaded before each test |
 | `pgadmin` | http://localhost:5050 (`admin@local.dev` / `admin`) | Optional: browse both databases |
 | `grafana` | http://localhost:3002 (anonymous viewer, no login) | Optional, `observability` profile: dashboard over the API's logs ([Observability](#observability-optional)) |
-| `loki` | http://localhost:3100 | Optional, `observability` profile: stores the API's logs; Grafana reads it |
+| `loki` | `localhost:3100` | Optional, `observability` profile: stores the API's logs. It has no UI: Grafana reads it |
 
 Every port listens on `127.0.0.1` only. These are local, throwaway credentials.
 
@@ -134,7 +149,7 @@ curl -i -X POST http://localhost:3000/api/v1/orders -H "Content-Type: applicatio
 ```
 
 ```powershell
-Invoke-WebRequest -Method Post -Uri http://localhost:3000/api/v1/orders -Headers @{ 'Idempotency-Key' = 'order-pamp-001' } -ContentType 'application/json' -Body '{"userId":1,"instrumentId":47,"side":"BUY","type":"MARKET","size":10}'    # Windows
+Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://localhost:3000/api/v1/orders -Headers @{ 'Idempotency-Key' = 'order-pamp-001' } -ContentType 'application/json' -Body '{"userId":1,"instrumentId":47,"side":"BUY","type":"MARKET","size":10}'    # Windows
 ```
 
 `201` (the `datetime` is the moment you send it):
@@ -395,11 +410,11 @@ To get the local database back to the seed (and the numbers above), remove the `
 
 ```bash
 docker compose rm -sfv db
-docker compose up -d db
+docker compose up -d --wait db
 docker compose restart api
 ```
 
-The same commands work in PowerShell. This only touches the local `db`, never `postgres-test` or pgAdmin.
+The same commands work in PowerShell. `--wait` holds until `db` is healthy: without it, `api` restarts while Postgres is still loading the seed, its migrations can't connect, and the container exits. This only touches the local `db`, never `postgres-test` or pgAdmin.
 
 ## Known limits
 
